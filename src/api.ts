@@ -40,6 +40,70 @@ async function responseError(res: Response, fallback: string): Promise<ApiError>
   return new ApiError(message, { code, status: res.status });
 }
 
+// /api/events 在整页共享一条 SSE 连接：会话列表与「远程打开链接」事件共用，避免多个 EventSource 占满连接数
+const sessionListListeners = new Set<(list: SessionSummary[]) => void>();
+const sessionDeltaListeners = new Set<(delta: SessionDelta<SessionSummary>) => void>();
+const openUrlListeners = new Set<(req: OpenUrlRequest) => void>();
+let appEventsSource: EventSource | null = null;
+
+export interface OpenUrlRequest {
+  id: string;
+  url: string;
+  at: number;
+  cwd?: string;
+}
+
+function closeAppEventsIfIdle() {
+  if (
+    appEventsSource &&
+    sessionListListeners.size === 0 &&
+    sessionDeltaListeners.size === 0 &&
+    openUrlListeners.size === 0
+  ) {
+    appEventsSource.close();
+    appEventsSource = null;
+  }
+}
+
+function ensureAppEventsSource() {
+  if (appEventsSource) return;
+  const es = new EventSource("/api/events");
+  es.addEventListener("sessions", (ev) => {
+    let list: SessionSummary[];
+    try {
+      list = JSON.parse((ev as MessageEvent).data) as SessionSummary[];
+    } catch {
+      // 忽略畸形事件，下一次快照会覆盖
+      return;
+    }
+    for (const listener of [...sessionListListeners]) listener(list);
+  });
+  es.addEventListener("sessions_delta", (ev) => {
+    let delta: SessionDelta<SessionSummary>;
+    try {
+      delta = JSON.parse((ev as MessageEvent).data) as SessionDelta<SessionSummary>;
+    } catch {
+      // 忽略畸形增量，下一次快照或重连会校准
+      return;
+    }
+    for (const listener of [...sessionDeltaListeners]) listener(delta);
+  });
+  es.addEventListener("open_url", (ev) => {
+    let req: OpenUrlRequest;
+    try {
+      req = JSON.parse((ev as MessageEvent).data) as OpenUrlRequest;
+    } catch {
+      return;
+    }
+    if (!req || typeof req.url !== "string") return;
+    for (const listener of [...openUrlListeners]) listener(req);
+  });
+  es.onerror = () => {
+    // EventSource 会自动重连，这里不打断界面
+  };
+  appEventsSource = es;
+}
+
 export function useSessions() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -63,37 +127,43 @@ export function useSessions() {
         }
       });
 
-    const es = new EventSource("/api/events");
-    es.addEventListener("sessions", (ev) => {
-      try {
-        const list = JSON.parse((ev as MessageEvent).data) as SessionSummary[];
-        if (alive) {
-          setSessions(list);
-          setLoaded(true);
-        }
-      } catch {
-        // 忽略畸形事件，下一次快照会覆盖
-      }
-    });
-    es.addEventListener("sessions_delta", (ev) => {
-      try {
-        const delta = JSON.parse((ev as MessageEvent).data) as SessionDelta<SessionSummary>;
-        if (alive) setSessions((prev) => applySessionDelta(prev, delta));
-      } catch {
-        // 忽略畸形增量，下一次快照或重连会校准
-      }
-    });
-    es.onerror = () => {
-      // EventSource 会自动重连，这里不打断界面
+    const onSessions = (list: SessionSummary[]) => {
+      if (!alive) return;
+      setSessions(list);
+      setLoaded(true);
     };
+    const onDelta = (delta: SessionDelta<SessionSummary>) => {
+      if (alive) setSessions((prev) => applySessionDelta(prev, delta));
+    };
+    sessionListListeners.add(onSessions);
+    sessionDeltaListeners.add(onDelta);
+    ensureAppEventsSource();
 
     return () => {
       alive = false;
-      es.close();
+      sessionListListeners.delete(onSessions);
+      sessionDeltaListeners.delete(onDelta);
+      closeAppEventsIfIdle();
     };
   }, []);
 
   return { sessions, error, loaded };
+}
+
+/** 订阅「本机命令请求打开链接」事件（与 useSessions 共用同一条 /api/events 连接） */
+export function useOpenUrlRequests(onRequest: (req: OpenUrlRequest) => void) {
+  const handlerRef = useRef(onRequest);
+  handlerRef.current = onRequest;
+
+  useEffect(() => {
+    const listener = (req: OpenUrlRequest) => handlerRef.current(req);
+    openUrlListeners.add(listener);
+    ensureAppEventsSource();
+    return () => {
+      openUrlListeners.delete(listener);
+      closeAppEventsIfIdle();
+    };
+  }, []);
 }
 
 // 会话详情缓存：切回看过的会话时先用缓存立即渲染，再带 ETag 后台静默刷新，

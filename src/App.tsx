@@ -29,6 +29,7 @@ import {
   branchSessionAt,
   uploadFile,
   useRpcEvents,
+  useOpenUrlRequests,
   useSessionDetail,
   useSessions,
   type PiStatus,
@@ -46,6 +47,14 @@ import { ModelMenu } from "./components/ModelMenu";
 import { VersionStatus } from "./components/VersionStatus";
 import { PiMissingBanner } from "./components/PiMissingBanner";
 import { EmptySessions } from "./components/EmptySessions";
+import {
+  OPEN_URL_TOAST_DURATION_MS,
+  createOpenUrlDeduper,
+  isAllowedOpenUrl,
+  shortenOpenUrl,
+} from "./openUrlPrompt";
+import { triggerOpenOnHost } from "./openLocalActions";
+import { OpenLocalHostButton, OpenLocalHostDialog } from "./components/OpenLocalHost";
 import { BranchPicker, DirPicker } from "./components/DirBranchPicker";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -2003,15 +2012,60 @@ export function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }
 
-  function notify(text: string, type: Toast["type"] = "info", action?: { label: string; onClick: () => void }) {
+  function notify(
+    text: string,
+    type: Toast["type"] = "info",
+    action?: { label: string; onClick: () => void },
+    durationMs?: number,
+  ) {
     const id = Date.now() + Math.random();
     setToasts((prev) => [
       ...prev.slice(-3),
       { id, message: text, type, actionLabel: action?.label, onAction: action?.onClick },
     ]);
-    // 带撤销按钮的提示多停留一会，便于用户反悔
-    setTimeout(() => dismissToast(id), action ? 9000 : 5000);
+    // 带撤销/打开按钮的提示多停留一会，便于用户操作
+    setTimeout(() => dismissToast(id), durationMs ?? (action ? 9000 : 5000));
   }
+
+  // Option/Alt + 点击消息中的 http(s) 链接：在主机（piweb 服务器本机）浏览器打开
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (!e.altKey || e.metaKey || e.ctrlKey || e.button !== 0) return;
+      const anchor = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || anchor.classList.contains("file-link")) return;
+      const href = anchor.href || anchor.getAttribute("href") || "";
+      if (!isAllowedOpenUrl(href)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void triggerOpenOnHost(href, notify);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
+
+  // 本机终端或子进程要打开网页时：尝试直接弹出标签页（可能被浏览器拦截），并给出可点击的提示条
+  const openUrlDeduperRef = useRef(createOpenUrlDeduper());
+  useOpenUrlRequests((req) => {
+    const target = req.url;
+    if (!isAllowedOpenUrl(target)) return;
+    if (!openUrlDeduperRef.current.seen(req.id)) return;
+    try {
+      window.open(target, "_blank", "noopener,noreferrer");
+    } catch {
+      // 浏览器拦截弹窗时依靠下方提示条手动打开
+    }
+    notify(
+      tr("本机请求打开网页：{url}", { url: shortenOpenUrl(target) }),
+      "info",
+      {
+        label: tr("打开链接"),
+        onClick: () => {
+          window.open(target, "_blank", "noopener,noreferrer");
+        },
+      },
+      OPEN_URL_TOAST_DURATION_MS,
+    );
+  });
 
   // 引用不再写进输入框文本，而是作为卡片停在输入框上方，发送时再拼成 ">" 引用块
   function quoteToInput(text: string) {
@@ -3424,6 +3478,7 @@ export function App() {
           >
             <GitBranchIcon size={14} />
           </button>
+          <OpenLocalHostButton />
         </header>
 
         <div className="toasts" role="status" aria-live="polite">
@@ -3447,6 +3502,7 @@ export function App() {
             </div>
           ))}
         </div>
+        <OpenLocalHostDialog notify={notify} />
 
         <div className={`main-chat-layer ${activeSideTabId ? "" : "active"}`} aria-hidden={Boolean(activeSideTabId)} inert={Boolean(activeSideTabId)}>
         {piStatus && !piStatus.available && (

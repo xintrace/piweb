@@ -5,7 +5,7 @@ import { existsSync, readFileSync, watch } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve, extname, dirname, basename, isAbsolute, sep, relative } from "node:path";
 import { execFile, spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, randomBytes, timingSafeEqual } from "node:crypto";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { attachTerminal, listTerminals } from "./server/terminal.mjs";
 import { isWithin, normalizeCwd, realpathSafe, writeTextAtomic, writeTextAtomicUnlocked, withFileLock } from "./server/paths.mjs";
@@ -22,6 +22,14 @@ import { createSseChannel, createDeltaCoalescer, diffSessionList } from "./serve
 import { createRadiusRemote } from "./server/radius-remote.mjs";
 import { createWatchShare } from "./server/watch-share.mjs";
 import { createVoiceService, VoiceError, VOICE_MAX_BYTES } from "./server/voice.mjs";
+import {
+  applyBrowserShimEnv,
+  createOpenUrlRelay,
+  ensureBrowserShim,
+  isValidExternalUrl,
+  openUrlFrame,
+} from "./server/open-url.mjs";
+import { createLocalBrowserOpener } from "./server/open-local.mjs";
 import {
   json,
   jsonWithEtag,
@@ -72,6 +80,32 @@ const SESSIONS_ROOT =
   process.env.PI_STATION_SESSIONS ??
   join(homedir(), ".pi", "agent", "sessions");
 const AGENT_DIR = resolve(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"));
+
+// 远程打开链接转发：本机命令（npm login / gh auth login / pi 登录等）调用 open/xdg-open 时
+// 通过 shim 把 URL 推给 piweb 页面，由远程设备的浏览器打开，而不是在服务器本机静默打开。
+const OPEN_URL_TOKEN = randomBytes(24).toString("hex");
+let OPEN_URL_HOST = HOST;
+if (HOST === "0.0.0.0" || HOST === "::") OPEN_URL_HOST = "127.0.0.1";
+else if (HOST.includes(":")) OPEN_URL_HOST = `[${HOST}]`;
+const OPEN_URL_ENDPOINT = `http://${OPEN_URL_HOST}:${PORT}/api/open-url`;
+const BROWSER_SHIM_DIR = join(homedir(), ".cache", "piweb", "browser-shim");
+if (process.platform !== "win32") {
+  try {
+    await ensureBrowserShim({ shimDir: BROWSER_SHIM_DIR, nodePath: process.execPath, endpoint: OPEN_URL_ENDPOINT });
+    Object.assign(
+      process.env,
+      applyBrowserShimEnv(process.env, {
+        shimDir: BROWSER_SHIM_DIR,
+        endpoint: OPEN_URL_ENDPOINT,
+        token: OPEN_URL_TOKEN,
+        shellBin: process.env.SHELL || "/bin/zsh",
+        homeDir: homedir(),
+      }),
+    );
+  } catch (e) {
+    console.warn(`[piweb] browser shim init failed: ${e?.message ?? e}`);
+  }
+}
 const UPLOADS_DIR = join(AGENT_DIR, "pi-station-uploads");
 // 侧边聊天目录：以当前会话 fork 出的临时分支放在会话根目录之外，不进入会话列表
 const SIDE_CHATS_DIR = join(AGENT_DIR, "pi-station-side-chats");
@@ -608,6 +642,17 @@ async function findSessionDetailSource(id) {
 // SSE 订阅：文件变化时推送 session_list 更新
 const sseClients = new Set();
 const sessionListChannel = createSseChannel({ clients: sseClients });
+// 远程打开链接请求：广播到 /api/events 的所有页面，并保留短暂快照供刚连上的页面补收
+const openUrlRelay = createOpenUrlRelay({
+  broadcast: (item) => sessionListChannel.broadcast(openUrlFrame(item)),
+});
+// 「在主机浏览器打开」：远程页面请求在本机桌面浏览器打开 URL（带限流，内部绕过拦截 shim）
+const localBrowserOpener = createLocalBrowserOpener({
+  baseEnv: process.env,
+  shimDir: BROWSER_SHIM_DIR,
+  openBin: process.env.PIWEB_LOCAL_OPEN_BIN || "/usr/bin/open",
+  xdgBin: process.env.PIWEB_LOCAL_OPEN_BIN || "/usr/bin/xdg-open",
+});
 // 每个 SSE 连接各自维护已发送的会话摘要指纹，只给该连接推送它未收到的 upsert/removed
 const clientListFingerprints = new WeakMap();
 let lastSessionListSnapshot = null;
@@ -992,6 +1037,8 @@ const server = createServer(async (req, res) => {
     });
     sessionListChannel.register(res, req);
     sessionListChannel.send(res, ": connected\n\n");
+    // 补发最近尚未过期的打开链接请求，避免命令在页面连上之前就退出导致漏收
+    for (const item of openUrlRelay.snapshot()) sessionListChannel.send(res, openUrlFrame(item));
     // 新连接先给一次完整快照（若已有缓存），后续推送该连接的增量
     if (lastSessionListSnapshot) {
       const prevMap = new Map();
@@ -2683,6 +2730,39 @@ async function handleRequest(req, res, url, path) {
   }
   if (path === "/api/terminal/list" && req.method === "GET") {
     return json(res, 200, { terminals: listTerminals(url.searchParams.get("cwd") || undefined) });
+  }
+  // 本机浏览器 shim 上报的打开链接请求（仅本机 shim 持有 token 可调用）
+  if (path === "/api/open-url" && req.method === "POST") {
+    const provided = String(req.headers["x-piweb-open-token"] ?? "");
+    const expected = OPEN_URL_TOKEN;
+    const tokenOk =
+      provided.length === expected.length && timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+    if (!tokenOk) return json(res, 403, { error: "forbidden" });
+    let body;
+    try {
+      body = await readJsonBody(req, 8 * 1024);
+    } catch (e) {
+      return json(res, 400, { error: String(e?.message ?? e) });
+    }
+    const targetUrl = typeof body?.url === "string" ? body.url.trim() : "";
+    if (!isValidExternalUrl(targetUrl)) return json(res, 400, { error: "invalid url" });
+    const item = openUrlRelay.publish({ url: targetUrl, cwd: typeof body?.cwd === "string" ? body.cwd : undefined });
+    return json(res, 200, { ok: true, id: item.id });
+  }
+  // 远程页面请求「在主机（本机）浏览器打开」链接：仅 http/https、防跨站头校验 + 频率限制
+  if (path === "/api/open-local-browser" && req.method === "POST") {
+    if (String(req.headers["x-piweb-open-local"] ?? "") !== "1") {
+      return json(res, 403, { error: "forbidden", code: "FORBIDDEN" });
+    }
+    let body;
+    try {
+      body = await readJsonBody(req, 8 * 1024);
+    } catch (e) {
+      return json(res, 400, { error: String(e?.message ?? e), code: "BAD_BODY" });
+    }
+    const result = await localBrowserOpener.open(body?.url);
+    if (result.ok) return json(res, 200, { ok: true });
+    return json(res, result.status ?? 500, { error: result.error, code: result.code });
   }
   if (path === "/api/remote" || path.startsWith("/api/remote/")) {
     return handleRemoteApi(req, res, path);

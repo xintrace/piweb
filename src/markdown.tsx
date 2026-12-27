@@ -3,7 +3,7 @@ import { Marked, Tokenizer } from "marked";
 import DOMPurify from "dompurify";
 import { copyToClipboard } from "./clipboard";
 import { formatFileLinkTarget, parseFileLinkHref } from "./fileLinks";
-import { useT } from "./i18n";
+import { t, useT } from "./i18n";
 import { splitMarkdownBlocks } from "./markdownBlocks";
 
 // highlight.js 体积较大，按需加载（首次遇到代码块时才下载）
@@ -35,7 +35,9 @@ const md = new Marked({
       }
       const rawHref = /^(https?:|mailto:|#)/i.test(raw) ? raw : "#";
       const safe = escapeAttr(rawHref);
-      return `<a href="${safe}"${title ? ` title="${escapeAttr(title)}"` : ""} target="_blank" rel="noreferrer noopener">${text}</a>`;
+      const hostHint = /^https?:/i.test(rawHref) ? t("按住 Option/Alt 点击可在主机浏览器打开") : "";
+      const linkTitle = [title, hostHint].filter(Boolean).join(" · ");
+      return `<a href="${safe}"${linkTitle ? ` title="${escapeAttr(linkTitle)}"` : ""} target="_blank" rel="noreferrer noopener">${text}</a>`;
     },
   },
 });

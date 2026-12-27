@@ -5,6 +5,8 @@ import "@xterm/xterm/css/xterm.css";
 import { isCoarsePointer } from "../appHelpers";
 import { useT } from "../i18n";
 import { THEME_CHANGE_EVENT } from "../stationPrefs";
+import { OpenLocalHostButton } from "./OpenLocalHost";
+import { extractLastHttpUrl } from "../openLocalBrowser";
 
 interface TerminalPaneProps {
   cwd: string | null;
@@ -79,6 +81,9 @@ function currentTermTheme() {
 }
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
+// WS 卡在 CONNECTING 或握手后迟迟收不到 ready 时，onclose/onerror 都不会触发；必须主动超时关闭并重试
+const CONNECT_TIMEOUT_MS = 12_000;
+const MAX_AUTO_ATTEMPTS = 4;
 
 export function TerminalPane({ cwd, active }: TerminalPaneProps) {
   const tr = useT();
@@ -90,7 +95,10 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
   const fitRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const termIdRef = useRef<string | null>(null);
+  const plainTailRef = useRef<string>("");
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timeoutFailureRef = useRef(false);
   const reconnectAttemptRef = useRef(0);
   const sessionGenRef = useRef(0);
   const disposedSessionRef = useRef(false);
@@ -110,8 +118,16 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
     }
   }
 
+  function clearConnectTimer() {
+    if (connectTimerRef.current) {
+      clearTimeout(connectTimerRef.current);
+      connectTimerRef.current = null;
+    }
+  }
+
   // 关闭当前 socket（可选关闭整个 xterm 会话），不通知后端杀 PTY（后端有断线保活期）
   function closeSocket() {
+    clearConnectTimer();
     const ws = wsRef.current;
     wsRef.current = null;
     if (!ws) return;
@@ -144,6 +160,16 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
   function scheduleReconnect(targetCwd: string, gen: number) {
     if (disposedSessionRef.current || sessionGenRef.current !== gen) return;
     clearReconnectTimer();
+    if (reconnectAttemptRef.current >= MAX_AUTO_ATTEMPTS) {
+      // 不再无限显示「正在连接」：给出明确原因与手动重连入口
+      setStatus("error");
+      setErrorMsg(
+        timeoutFailureRef.current
+          ? trRef.current("连接终端超时，请点「重连」")
+          : trRef.current("终端连接失败，请点「重连」"),
+      );
+      return;
+    }
     const idx = Math.min(reconnectAttemptRef.current, RECONNECT_DELAYS_MS.length - 1);
     const delay = RECONNECT_DELAYS_MS[idx];
     reconnectAttemptRef.current += 1;
@@ -176,6 +202,15 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
     }
     const ws = new WebSocket(`${proto}//${window.location.host}/api/terminal?${params.toString()}`);
     wsRef.current = ws;
+    clearConnectTimer();
+    connectTimerRef.current = setTimeout(() => {
+      connectTimerRef.current = null;
+      if (sessionGenRef.current !== gen || wsRef.current !== ws) return;
+      // WS 静默挂起或一直等不到 ready：关闭旧连接并走重连流程
+      timeoutFailureRef.current = true;
+      closeSocket();
+      scheduleReconnect(targetCwd, gen);
+    }, CONNECT_TIMEOUT_MS);
 
     const send = (payload: unknown) => {
       if (ws.readyState === WebSocket.OPEN) {
@@ -196,6 +231,8 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
         return;
       }
       if (msg.type === "ready") {
+        clearConnectTimer();
+        timeoutFailureRef.current = false;
         termIdRef.current = msg.id;
         reconnectAttemptRef.current = 0;
         hasConnectedOnceRef.current = true;
@@ -231,8 +268,10 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
         if (!isCoarsePointer()) term.focus();
       } else if (msg.type === "snapshot") {
         term.reset();
+        plainTailRef.current = msg.data.slice(-20_000);
         term.write(msg.data);
       } else if (msg.type === "data") {
+        plainTailRef.current = (plainTailRef.current + msg.data).slice(-20_000);
         term.write(msg.data);
       } else if (msg.type === "resize") {
         if (term.cols !== msg.cols || term.rows !== msg.rows) {
@@ -256,6 +295,7 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
         setErrorMsg(trRef.current("原终端已结束或已被回收，点击「重启」新建终端"));
       } else if (msg.type === "reset") {
         term.reset();
+        plainTailRef.current = "";
         setStatus("connecting");
         setExitCode(null);
         setErrorMsg(null);
@@ -273,6 +313,7 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
       // 具体错误展示交给随后的 onclose / error 消息处理，避免误标终态
     };
     ws.onclose = () => {
+      clearConnectTimer();
       const closedByUs = Boolean((ws as WebSocket & { __closedByUs?: boolean }).__closedByUs) || wsRef.current !== ws;
       if (closedByUs || sessionGenRef.current !== gen || disposedSessionRef.current) return;
       if (wsRef.current === ws) wsRef.current = null;
@@ -434,9 +475,28 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
     openSocket(cwd, sessionGenRef.current);
   }
 
+  // 只重新连接终端 WebSocket（不重启原 shell），用于超时/失败后手动恢复
+  function reconnectNow() {
+    if (!cwd) return;
+    clearReconnectTimer();
+    timeoutFailureRef.current = false;
+    fatalRef.current = false;
+    reconnectAttemptRef.current = 0;
+    restartOnConnectRef.current = false;
+    setErrorMsg(null);
+    setExitCode(null);
+    setStatus("connecting");
+    if (!termRef.current) {
+      start(cwd);
+      return;
+    }
+    openSocket(cwd, sessionGenRef.current);
+  }
+
   function clearScreen() {
     const term = termRef.current;
     if (!term) return;
+    plainTailRef.current = "";
     term.write("\x1b[2J\x1b[3J\x1b[H");
     term.focus();
   }
@@ -471,6 +531,12 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
             {stateText}
           </span>
         )}
+        {status === "error" && (
+          <button type="button" className="term-btn" onClick={reconnectNow} title={tr("重新连接终端（保留原 shell）")}>
+            {tr("重连")}
+          </button>
+        )}
+        <OpenLocalHostButton getSuggestedUrl={() => extractLastHttpUrl(plainTailRef.current)} />
         <button
           type="button"
           className="term-btn"
