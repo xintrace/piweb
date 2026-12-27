@@ -1015,7 +1015,9 @@ const MessageRow = memo(function MessageRow({
       )}
       {meta && meta.files.length > 0 && !sessionRunning && <EditedFilesSection files={meta.files} onOpenFile={onOpenFile} />}
       {meta && hasRoundFooter(meta) && (
-        <RoundFooter meta={meta} sessionFile={sessionFile && !sessionFile.startsWith("local-draft:") ? sessionFile : null} labels={labels} busy={sessionRunning} onBranchAt={onBranchAt} onLabelsChanged={onLabelsChanged} />
+        // 历史轮次的标签不受本会话运行态限制：标签是追加写入的 label entry，
+        // 运行中打标签不影响当前轮生成；只有正在进行中的当前轮由下方 stream-tail 单独禁用
+        <RoundFooter meta={meta} sessionFile={sessionFile && !sessionFile.startsWith("local-draft:") ? sessionFile : null} labels={labels} onBranchAt={onBranchAt} onLabelsChanged={onLabelsChanged} />
       )}
     </>
   );

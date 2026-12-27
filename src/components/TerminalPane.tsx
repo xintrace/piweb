@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { isCoarsePointer } from "../appHelpers";
 import { useT } from "../i18n";
 import { THEME_CHANGE_EVENT } from "../stationPrefs";
 
@@ -100,6 +101,7 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
   const [status, setStatus] = useState<ConnStatus>("idle");
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   function clearReconnectTimer() {
     if (reconnectTimerRef.current) {
@@ -225,7 +227,8 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
           send({ type: "restart", cols: term.cols, rows: term.rows });
           return;
         }
-        term.focus();
+        // 手机端不在 WS 异步回调里自动 focus：非用户手势聚焦会导致 iOS 软键盘不弹且后续点击难以再唤起
+        if (!isCoarsePointer()) term.focus();
       } else if (msg.type === "snapshot") {
         term.reset();
         term.write(msg.data);
@@ -381,7 +384,7 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
       } catch (e) {
       void e;
     }
-      termRef.current?.focus();
+      if (!isCoarsePointer()) termRef.current?.focus();
     });
     return () => cancelAnimationFrame(raf);
   }, [active, cwd]);
@@ -487,7 +490,24 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
           {tr("清屏")}
         </button>
       </div>
-      <div className="term-body">
+      <div
+        className="term-body"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          touchStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+        }}
+        onTouchEnd={(e) => {
+          if (!isCoarsePointer() || status === "exited") return;
+          const start = touchStartRef.current;
+          const t = e.changedTouches[0];
+          touchStartRef.current = null;
+          if (!start || !t) return;
+          // 轻点（非滑屏滚动）时在手势回调内同步聚焦隐藏输入框，确保手机弹出软键盘
+          if (Math.hypot(t.clientX - start.x, t.clientY - start.y) < 12) {
+            termRef.current?.focus();
+          }
+        }}
+      >
         <div ref={hostRef} className="term-host" />
         {!cwd && (
           <div className="empty">{tr("选择一个会话后可在此打开终端")}</div>

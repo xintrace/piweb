@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { moveQueueEntry, queueMatchesOutgoing, queuedOutgoingIds, reconcileQueue } from "../src/appHelpers.ts";
+import { attachPendingQueueImages, collectQueueImages, moveQueueEntry, queueMatchesOutgoing, queuedOutgoingIds, reconcileQueue } from "../src/appHelpers.ts";
 
 test("reconcileQueue: 把远端 steering/followUp 文本映射为带稳定 id 的队列", () => {
   const first = reconcileQueue([], ["a", "b"], ["c"]);
@@ -89,4 +89,42 @@ test("queuedOutgoingIds: 图片后缀与引用块展示文本也能命中队列�
   const queue = reconcileQueue([], ["describe this"], []);
   const ids = queuedOutgoingIds([{ id: "o1", text: "describe this\n[图片×2]" }], queue);
   assert.deepEqual([...ids], ["o1"]);
+});
+
+test("排队图片：reconcileQueue 复用旧条目时保留 images，attachPendingQueueImages 补回新入队图片", () => {
+  const imgA = { base64: "AAA", mimeType: "image/png", dataUrl: "data:image/png;base64,AAA" };
+  const imgB = { base64: "BBB", mimeType: "image/jpeg" };
+  // 模拟 queue_update 先于响应到达：新条目本身无 images，由 pending 补回
+  const first = reconcileQueue([], ["看图", "纯文本"], ["看图"]);
+  const merged = attachPendingQueueImages(first, [
+    { text: "看图", images: [imgA] },
+    { text: "看图", images: [imgB] },
+  ]);
+  assert.deepEqual(merged.remaining, []);
+  assert.deepEqual(merged.items[0]?.images, [imgA]);
+  assert.equal(merged.items[1]?.images, undefined);
+  assert.deepEqual(merged.items[2]?.images, [imgB]);
+
+  // 后续 queue_update 复用旧对象引用，images 不丢
+  const next = reconcileQueue(merged.items, ["看图"], ["看图"]);
+  assert.deepEqual(next[0]?.images, [imgA]);
+  assert.deepEqual(next[1]?.images, [imgB]);
+
+  // 重复调用不重复附加，已有图片的条目不被覆盖
+  const again = attachPendingQueueImages(next, [{ text: "看图", images: [{ base64: "CCC", mimeType: "image/png" }] }]);
+  assert.equal(again.items, next);
+  assert.equal(again.remaining.length, 1);
+});
+
+test("collectQueueImages: clear_queue 只回文本时按文本顺序取出对应图片", () => {
+  const imgA = { base64: "AAA", mimeType: "image/png" };
+  const imgB = { base64: "BBB", mimeType: "image/png" };
+  const items = [
+    { id: "1", text: "带图", kind: "steer", images: [imgA] },
+    { id: "2", text: "纯文本", kind: "steer" },
+    { id: "3", text: "带图", kind: "followUp", images: [imgB] },
+  ];
+  assert.deepEqual(collectQueueImages(items, ["带图", "纯文本"]), [imgA]);
+  assert.deepEqual(collectQueueImages(items, ["带图", "带图"]), [imgA, imgB]);
+  assert.deepEqual(collectQueueImages(items, []), []);
 });

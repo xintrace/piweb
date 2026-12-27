@@ -53,6 +53,8 @@ interface SidebarProps {
   onOpenSettings?: (tab?: "general" | "remote") => void;
   /** 首次会话快照尚未返回时为 true，避免初次加载闪「暂无会话」 */
   sessionsLoading?: boolean;
+  /** 默认新会话目录：即使尚无会话也作为项目出现在侧边栏顶部，方便直接选择/新建 */
+  defaultProjectCwd?: string;
   /** 后台运行完成、尚未打开的会话文件（侧栏绿点提示） */
   doneFiles?: Set<string>;
   /** 点击全文搜索结果：打开会话并跳到对应条目 */
@@ -151,6 +153,7 @@ export function Sidebar({
   onCollapse,
   onOpenSettings,
   sessionsLoading = false,
+  defaultProjectCwd,
   doneFiles,
   onJumpToMatch,
 }: SidebarProps) {
@@ -312,8 +315,9 @@ export function Sidebar({
   const matches = (s: SessionSummary) =>
     !kw || s.name.toLowerCase().includes(kw) || (s.cwd ?? "").toLowerCase().includes(kw);
 
-  // 按项目分组（未归档）
+  // 按项目分组（未归档）；默认目录即使没有会话也置顶显示为一个可选项目
   const groups = new Map<string, SessionSummary[]>();
+  if (defaultProjectCwd && !kw) groups.set(defaultProjectCwd, []);
   for (const s of activeSessions) {
     if (!matches(s)) continue;
     const key = s.cwd ?? s.file;
@@ -736,7 +740,7 @@ export function Sidebar({
 
       <div className="list">
         {orderedEntries.map(([cwd, list]) => {
-          const project = projectOf(list[0]?.cwd ?? null);
+          const project = projectOf(cwd);
           const isCollapsed = !kw && Boolean(collapsed[cwd]);
           const bulkMode = bulkProject === cwd;
             let dropClass = "";
@@ -867,6 +871,9 @@ export function Sidebar({
                 return (
                   <>
                     {visible.map((s) => renderSessionRow(s, false))}
+                    {list.length === 0 && !kw && (
+                      <div className="sb-project-empty">{tr("点击右侧 + 在此目录新建会话")}</div>
+                    )}
                     {!kw && !bulkMode && list.length > SESSION_PAGE_SIZE && (
                       <div className="session-pager">
                         {list.length > limit && (

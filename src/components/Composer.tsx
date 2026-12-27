@@ -6,6 +6,7 @@ import {
   ArrowUpIcon,
   ChatIcon,
   CloseIcon,
+  MicIcon,
   PaperclipIcon,
   PencilIcon,
   StopIcon,
@@ -14,7 +15,8 @@ import {
 } from "./Icons";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { useT } from "../i18n";
-import type { QueueEntry } from "../appHelpers";
+import { useVoiceInput } from "../hooks/useVoiceInput";
+import { isCoarsePointer, type QueueEntry } from "../appHelpers";
 import { sessionRefToken } from "../sessionRefs";
 
 export interface AttachedImage {
@@ -195,6 +197,9 @@ export function Composer({
 }: ComposerProps) {
   const tr = useT();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const hasFocusedRef = useRef(false);
   const historyRef = useRef(history);
   historyRef.current = history;
   const [histIndex, setHistIndex] = useState<number | null>(null);
@@ -215,15 +220,40 @@ export function Composer({
   const pendingCaretRef = useRef<number | null>(null);
   const sourceKey = commandsSource ? `${commandsSource.cwd}\n${commandsSource.sessionFile}` : "";
 
+  // 语音输入：识别结果插入到当前光标位置（未聚焦过输入框时追加到末尾）
+  const getVoiceInsertion = () => {
+    const el = inputRef.current;
+    const full = valueRef.current;
+    let anchor = el?.selectionStart ?? full.length;
+    if (anchor < 0 || anchor > full.length) anchor = full.length;
+    if (!hasFocusedRef.current && full.length > 0) anchor = full.length;
+    return { before: full.slice(0, anchor), after: full.slice(anchor) };
+  };
+  const handleVoiceText = (next: string) => {
+    if (histIndex !== null) {
+      setHistIndex(null);
+      historyNavValueRef.current = null;
+    }
+    setCmdDismissed(true);
+    setFileDismissed(true);
+    setHashDismissed(true);
+    setMention(null);
+    setHashMention(null);
+    onChange(next);
+  };
+  const voice = useVoiceInput({ getInsertion: getVoiceInsertion, onText: handleVoiceText, disabled });
+
   useEffect(() => {
     if (focusSignal > 0) inputRef.current?.focus();
   }, [focusSignal]);
 
-  // 切换会话时重置历史翻阅状态
+  // 切换会话时重置历史翻阅状态，并停止语音识别避免旧文本写回新会话输入框
   useEffect(() => {
+    voice.stop({ ignoreResults: true });
     setHistIndex(null);
     historyDraftRef.current = "";
     historyNavValueRef.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyKey]);
 
   // 外部改写输入（发送清空、回填编辑等）时退出历史翻阅
@@ -424,13 +454,21 @@ export function Composer({
     if (disabled) return;
     const text = value.trim();
     if (!text && images.length === 0 && files.length === 0 && quotes.length === 0) return;
-    // 点击发送按钮后保持输入框焦点，方便连续输入下一条
-    inputRef.current?.focus();
+    // 发送后输入框会被清空：停止录音并丢弃迟到的识别结果，避免旧文本写回输入框
+    voice.stop({ ignoreResults: true });
+    // 手机/触屏发送后收起软键盘；桌面端保持焦点方便连续输入
+    if (compact || isCoarsePointer()) {
+      inputRef.current?.blur();
+    } else {
+      inputRef.current?.focus();
+    }
     await onSend(text);
   }
 
   let placeholder: string;
   if (disabled && disabledPlaceholder) placeholder = disabledPlaceholder;
+  else if (voice.listening) placeholder = tr("正在聆听…");
+  else if (voice.transcribing) placeholder = tr("正在识别语音…");
   else if (running)
     placeholder =
       queueMode === "steer"
@@ -457,8 +495,20 @@ export function Composer({
           {queue.map((q, i) => (
             <div key={q.id} className="queue-item">
               <span className="queue-kind">{q.kind === "steer" ? tr("引导") : tr("后续")}</span>
-              <span className="queue-text" title={q.text}>
-                {q.text}
+              {q.images && q.images.length > 0 && (
+                <span className="queue-thumbs">
+                  {q.images.slice(0, 3).map((img) => (
+                    <img
+                      key={`${img.mimeType}:${img.base64.length}:${img.base64.slice(-16)}`}
+                      src={img.dataUrl || `data:${img.mimeType};base64,${img.base64}`}
+                      alt={img.name || tr("图片")}
+                    />
+                  ))}
+                  {q.images.length > 3 && <span className="queue-thumb-more">+{q.images.length - 3}</span>}
+                </span>
+              )}
+              <span className="queue-text" title={q.text || undefined}>
+                {q.text || (q.images?.length ? tr("[图片×{n}]", { n: q.images.length }) : "")}
               </span>
               {(onMoveQueue || onSendQueueNow || onEditQueue || onRemoveQueue) && (
                 <span className="queue-actions">
@@ -708,6 +758,9 @@ export function Composer({
               if (hashDismissed) setHashDismissed(false);
               updateMention(next, e.target.selectionStart ?? next.length);
             }}
+            onFocus={() => {
+              hasFocusedRef.current = true;
+            }}
             onSelect={(e) => {
               if (pendingCaretRef.current !== null) return;
               updateMention(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
@@ -833,6 +886,12 @@ export function Composer({
                   return;
                 }
               }
+              // 录音中按 Esc 优先停止语音，避免误触发下方中断运行中的任务
+              if (e.key === "Escape" && voice.listening) {
+                e.preventDefault();
+                voice.stop();
+                return;
+              }
               if (e.key === "Escape" && !menuOpen && running && onAbort) {
                 e.preventDefault();
                 void onAbort();
@@ -860,6 +919,23 @@ export function Composer({
         >
           <PaperclipIcon size={16} />
         </button>
+        <button
+          type="button"
+          className={voice.listening ? "voice-btn listening" : voice.transcribing ? "voice-btn transcribing" : "voice-btn"}
+          aria-label={tr(voice.listening ? "停止语音输入" : voice.transcribing ? "正在识别语音…" : "语音输入")}
+          title={tr(voice.listening ? "停止语音输入" : voice.transcribing ? "正在识别语音…" : "语音输入")}
+          aria-pressed={voice.listening}
+          disabled={disabled || voice.transcribing}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && voice.listening) {
+              e.preventDefault();
+              voice.stop();
+            }
+          }}
+          onClick={voice.toggle}
+        >
+          <MicIcon size={16} />
+        </button>
         {running && onAbort ? (
           <button type="button" className="send-btn abort" aria-label={tr("中断")} title={tr("中断 (Esc)")} onClick={() => void onAbort()}>
             <StopIcon size={14} />
@@ -876,6 +952,11 @@ export function Composer({
           </button>
         )}
       </div>
+      {voice.notice && (
+        <div className={`voice-notice ${voice.notice.kind}`} role="status" aria-live="polite">
+          {tr(voice.notice.key)}
+        </div>
+      )}
       <div className="hint">
         <div className="hint-controls">
           {running && onToggleQueueMode && (

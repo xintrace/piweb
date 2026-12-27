@@ -23,7 +23,12 @@ import {
 const DEFAULT_SHELL = "https://radius.earendil.com";
 const STORE_FILE_NAME = "piweb-radius.json";
 const MAX_SHARED_USERS = 1000;
+const MAX_ADMISSIONS = 10_000;
 const API_TIMEOUT_MS = 20_000;
+
+function isInvalidGrantError(err) {
+  return err?.code === "invalid_grant" || err?.status === 401;
+}
 
 function idleLoginState() {
   return {
@@ -69,6 +74,17 @@ export function extractShareName(text, uid) {
   return named ? named[1] : String(uid);
 }
 
+function sanitizeJoinUrl(value) {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const u = new URL(value);
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.search || u.hash) return null;
+    return u.href.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
 function sanitizeSharedUsers(value) {
   if (!Array.isArray(value)) return [];
   const out = [];
@@ -89,6 +105,10 @@ export function createRadiusRemote({
   getPort,
   fetchImpl = fetch,
   openBrowserFn,
+  /** () => string[]：当前有效的 Radius 无账号访客 admission（由围观链接管理器提供） */
+  getAdmissions,
+  /** (admission: string) => boolean：该 admission 是否仍被允许访问本机 */
+  isAdmissionAllowed,
   logger = console,
 }) {
   const gateway = normalizeGateway(process.env.PIWEB_RADIUS_GATEWAY || DEFAULT_RADIUS_GATEWAY);
@@ -105,6 +125,7 @@ export function createRadiusRemote({
   let remoteOn = false;
   let serverId = randomUUID();
   let origin = null;
+  let joinUrl = null;
   let customName = null;
 
   let status = "off"; // off | connecting | online | offline
@@ -114,6 +135,7 @@ export function createRadiusRemote({
   let refreshPromise = null;
   let link = null;
   let saveChain = Promise.resolve();
+  let authRecoveryPromise = null;
   let lastSentJson = "";
   let snapshotCache = null;
   let initialized = false;
@@ -133,6 +155,7 @@ export function createRadiusRemote({
     if (isUuid(data.serverId)) serverId = data.serverId;
     sharedUsers = sanitizeSharedUsers(data.sharedUsers);
     if (data.origin && isOrigin(data.origin)) origin = data.origin;
+    joinUrl = sanitizeJoinUrl(data.joinUrl);
     if (typeof data.name === "string" && data.name.trim()) customName = data.name.trim().slice(0, 63);
     const cred = data.credential;
     if (cred && typeof cred.access === "string" && typeof cred.refresh === "string" && cred.gateway === gateway) {
@@ -154,7 +177,7 @@ export function createRadiusRemote({
 
   function savePersisted() {
     const snapshotData = JSON.stringify(
-      { version: 1, credential, identity, sharedUsers, remoteOn, serverId, origin, name: customName },
+      { version: 1, credential, identity, sharedUsers, remoteOn, serverId, origin, joinUrl, name: customName },
       null,
       2,
     );
@@ -200,6 +223,7 @@ export function createRadiusRemote({
         status: remoteOn ? status : "off",
         problem: remoteOn ? problem : null,
         origin,
+        joinUrl,
         shellUrl,
         serverId,
       },
@@ -320,6 +344,62 @@ export function createRadiusRemote({
     identity.name = (resolved || identity.name || identity.principal).slice(0, 200);
   }
 
+  /** 确认登录凭证已失效：清理凭据、关闭隧道并把界面切回「未登录」状态，附带重新登录提示。 */
+  async function clearInvalidCredential(reason) {
+    cancelLogin();
+    credential = null;
+    identity = null;
+    refreshPromise = null;
+    remoteOn = false;
+    status = "off";
+    problem = null;
+    origin = null;
+    const currentLink = link;
+    link = null;
+    // 不 await stop()：本函数可能正从 link 的回调中被调用，await 会自等待死锁
+    void currentLink?.stop().catch(() => {});
+    login = { ...idleLoginState(), error: "Radius 登录已失效，请重新登录" };
+    await savePersisted();
+    emit();
+  }
+
+  /**
+   * 隧道握手 401 等凭证异常时的自愈：先强制用 refresh token 刷新一次；
+   * - 刷新成功：更新凭据并返回 true（HostLink 立即用新 token 重连）；
+   * - refresh 返回 invalid_grant / 401：确认登录已失效，自动退出登录并返回 false；
+   * - 网络/超时等临时错误：不退出登录，返回 false 交给原有退避重试。
+   */
+  function recoverInvalidAuth(reason = "tunnel-401") {
+    if (!credential) return Promise.resolve(false);
+    if (authRecoveryPromise) return authRecoveryPromise;
+    const currentCred = credential;
+    authRecoveryPromise = (async () => {
+      try {
+        const next = await refreshCredential(gateway, currentCred, undefined, fetchImpl);
+        if (credential !== currentCred) return Boolean(credential); // 期间用户已手动操作
+        credential = next;
+        refreshPromise = null;
+        problem = null;
+        await savePersisted();
+        emit();
+        logger.log?.(`[piweb remote] 隧道鉴权失败后已通过刷新令牌恢复登录态`);
+        return true;
+      } catch (err) {
+        if (!isInvalidGrantError(err)) {
+          logger.warn?.(`[piweb remote] 强制刷新登录态失败（非凭证失效，稍后重试）：${err?.message || err}`);
+          return false;
+        }
+        if (credential !== currentCred) return Boolean(credential);
+        logger.warn?.(`[piweb remote] 登录凭证已失效（${reason}：${err?.message || err}），自动退出登录`);
+        await clearInvalidCredential("登录凭证已过期或已被撤销");
+        return false;
+      }
+    })().finally(() => {
+      authRecoveryPromise = null;
+    });
+    return authRecoveryPromise;
+  }
+
   async function getBearer(signal) {
     if (!credential) throw httpError(401, "尚未登录 Radius");
     if (credential.expires > Date.now()) return credential.access;
@@ -331,6 +411,13 @@ export function createRadiusRemote({
           await savePersisted();
           emit();
           return next.access;
+        })
+        .catch(async (err) => {
+          // 本地已过期的 token 刷新若返回 invalid_grant / 401，说明登录会话已失效，直接自动退出登录
+          if (isInvalidGrantError(err) && credential === currentCred) {
+            await clearInvalidCredential(`刷新登录态返回 ${err?.code || err?.status}`).catch(() => {});
+          }
+          throw err;
         })
         .finally(() => {
           refreshPromise = null;
@@ -437,7 +524,8 @@ export function createRadiusRemote({
   }
 
   function currentAccessSet() {
-    return { users: sharedUsers.map((u) => u.uid).slice(0, MAX_SHARED_USERS), admissions: [] };
+    const admissions = (getAdmissions?.() ?? []).slice(0, MAX_ADMISSIONS);
+    return { users: sharedUsers.map((u) => u.uid).slice(0, MAX_SHARED_USERS), admissions };
   }
 
   async function pushAccess(overrideSet) {
@@ -468,20 +556,30 @@ export function createRadiusRemote({
       secret,
       owner: { principal: identity.principal, organization: identity.organization },
       isUserAllowed: (uid) => sharedUsers.some((u) => u.uid === uid),
+      isAdmissionAllowed: (admission) => isAdmissionAllowed?.(admission) === true,
       onStatus: (nextStatus, nextProblem) => {
         if (link !== created) return;
         status = nextStatus;
         problem = nextProblem || null;
         emit();
       },
-      onOrigin: (nextOrigin) => {
+      onAddresses: (addresses) => {
         if (link !== created) return;
-        if (origin !== nextOrigin) {
+        const nextOrigin = addresses?.origin || null;
+        const nextJoinUrl = sanitizeJoinUrl(addresses?.joinUrl);
+        let changed = false;
+        if (nextOrigin && origin !== nextOrigin) {
           origin = nextOrigin;
-          void savePersisted().catch(() => {});
+          changed = true;
         }
+        if (nextJoinUrl && joinUrl !== nextJoinUrl) {
+          joinUrl = nextJoinUrl;
+          changed = true;
+        }
+        if (changed) void savePersisted().catch(() => {});
         emit();
       },
+      onAuthInvalid: () => recoverInvalidAuth("tunnel-401"),
       onConnected: () => {
         if (link !== created) return;
         void pushAccess().catch((err) => logger.warn?.(`[piweb remote] ${err?.message || err}`));
@@ -498,6 +596,21 @@ export function createRadiusRemote({
     const current = link;
     link = null;
     if (current) await current.stop().catch(() => {});
+  }
+
+  /** 旁观 admission 名单变化（新增/撤销/过期）时调用：断开失效访客渠道并重新上报 access。 */
+  async function syncAdmissions() {
+    const current = link;
+    if (!current) return true;
+    current.closeAdmissionChannels((admission) => isAdmissionAllowed?.(admission) === true);
+    if (!remoteOn) return true;
+    try {
+      await pushAccess();
+      return true;
+    } catch (err) {
+      logger.warn?.(`[piweb remote] 上报访问名单失败：${err?.message || err}`);
+      return false;
+    }
   }
 
   async function setRemote(on) {
@@ -648,9 +761,14 @@ export function createRadiusRemote({
     return mark === null || mark.kind === "owner";
   }
 
-  /** 返回经中继 secret 校验过的 principal 类型（owner / user / guest），非中继请求返回 null。 */
+  /** 返回经中继 secret 校验过的 principal（{ kind, subject }），非中继请求返回 null。 */
+  function relayPrincipal(req) {
+    return relayMarkFromHeaders(req.headers, secret);
+  }
+
+  /** 返回经中继 secret 校验过的 principal 类型（owner / user / guest / joining / joiningUser），非中继请求返回 null。 */
   function relayPrincipalKind(req) {
-    return relayMarkFromHeaders(req.headers, secret)?.kind ?? null;
+    return relayPrincipal(req)?.kind ?? null;
   }
 
   function registerEvents(res, req) {
@@ -700,6 +818,7 @@ export function createRadiusRemote({
   return {
     getSnapshot,
     isOwnerRequest,
+    relayPrincipal,
     relayPrincipalKind,
     registerEvents,
     startBrowserLogin,
@@ -712,6 +831,7 @@ export function createRadiusRemote({
     listOrgMembers,
     listDevices,
     openDevice,
+    syncAdmissions,
     getDiagnostics,
     init,
     async dispose() {

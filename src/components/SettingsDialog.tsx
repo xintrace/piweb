@@ -1354,7 +1354,7 @@ export function SettingsDialog({
           <div className="set-field">
             <div className="set-field-head">
               <span className="set-field-label">{tr("默认新会话目录")}</span>
-              <HintDot text={tr("没有选中会话时，新建会话优先使用此目录。")} />
+              <HintDot text={tr("设置后新建会话默认使用此目录；不设置则默认使用当前会话所在目录。")} />
             </div>
             <div className="set-field-control">
               <input

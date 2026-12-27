@@ -11,11 +11,13 @@ import {
   openRemoteDevice,
   removeRemoteShare,
   revokeWatchShareLink,
+  rotateOrRebuildWatchLink,
   setRemoteEnabled,
   startRemoteLogin,
 } from "../api";
-import { copyToClipboard } from "../clipboard";
+import { copyDeferredToClipboard, copyToClipboard } from "../clipboard";
 import { runRemoteAction, useRemoteSnapshot } from "../hooks/useRemote";
+import { formatRemainingCompact } from "../appHelpers";
 import { useT } from "../i18n";
 import { SettingSelect } from "./SettingSelect";
 import type { RemoteDeviceItem, RemoteOrgMember, SessionSummary, WatchLinkItem } from "../types";
@@ -103,7 +105,14 @@ export function RemoteSettings({ initialSessionFile = null }: RemoteSettingsProp
       .catch((e) => { void e; });
     const loadLinks = () => {
       void fetchWatchShareLinks()
-        .then((r) => { if (alive) setWatchLinks(r.links); })
+        .then((r) => {
+          if (!alive) return;
+          // 旧版后端列表不返回明文 token，保留本页已拿到的 token 避免被轮询覆盖
+          setWatchLinks((prev) => {
+            const known = new Map(prev.filter((x) => x.token).map((x) => [x.id, x.token]));
+            return r.links.map((l) => (l.token ? l : { ...l, token: known.get(l.id) ?? null }));
+          });
+        })
         .catch((e) => { void e; });
     };
     loadLinks();
@@ -225,13 +234,41 @@ export function RemoteSettings({ initialSessionFile = null }: RemoteSettingsProp
     setWatchBusy(true);
     setFeedback(null);
     try {
-      const created = await createWatchShareLink({ sessionFile: watchSel, ttlSeconds: watchTtl * 3600 });
-      setWatchCreated({ id: created.id, urlPath: created.urlPath });
-      const { links } = await fetchWatchShareLinks();
-      setWatchLinks(links);
-      const base = watchBase === "relay" && data?.remote.origin ? data.remote.origin : window.location.origin;
-      const ok = await copyToClipboard(`${base}${created.urlPath}`);
-      showFeedback("ok", ok ? tr("已生成只读围观链接并复制，可直接发给朋友") : tr("已生成只读围观链接，请手动复制"));
+      // 点击手势内同步发起创建并预占剪贴板，否则 await 网络请求后浏览器会拒绝写入剪贴板
+      const createdPromise = createWatchShareLink({ sessionFile: watchSel, ttlSeconds: watchTtl * 3600 });
+      const urlPromise = createdPromise.then((created) => {
+        setWatchCreated({ id: created.id, urlPath: created.urlPath });
+        setWatchLinks((prev) => [
+          {
+            id: created.id,
+            sessionFile: watchSel,
+            createdAt: Date.now(),
+            expiresAt: created.expiresAt,
+            viewers: 0,
+            token: created.token,
+          },
+          ...prev.filter((x) => x.id !== created.id),
+        ]);
+        return watchUrlFor(created.urlPath, created.token);
+      });
+      const copyPromise = copyDeferredToClipboard(urlPromise);
+      await createdPromise;
+      const ok = await copyPromise;
+      void fetchWatchShareLinks().then(({ links }) => setWatchLinks(links)).catch(() => {});
+      const viaInvite = watchBase === "relay" && Boolean(data?.remote.joinUrl);
+      const relayNoAllow = watchBase === "relay" && !viaInvite && (data?.sharedUsers.length ?? 0) === 0;
+      const text = viaInvite
+        ? ok
+          ? tr("已生成 Radius 邀请链接并复制，可直接发给朋友")
+          : tr("已生成 Radius 邀请链接，请手动复制")
+        : relayNoAllow
+          ? ok
+            ? tr("已复制公网只读链接；当前白名单为空，其他人打开会被网关拦截")
+            : tr("已生成公网只读链接；当前白名单为空，其他人打开会被网关拦截")
+          : ok
+            ? tr("已生成只读围观链接并复制，可直接发给朋友")
+            : tr("已生成只读围观链接，请手动复制");
+      showFeedback("ok", text);
     } catch (err) {
       showFeedback("err", err instanceof Error ? err.message : String(err));
     } finally {
@@ -270,7 +307,73 @@ export function RemoteSettings({ initialSessionFile = null }: RemoteSettingsProp
   const online = remote.on && remote.status === "online";
   const login = data.login;
   const loginVerifyUrl = login.verificationUriComplete || login.verificationUri;
-  const remoteBase = watchBase === "relay" && remote.origin ? remote.origin : window.location.origin;
+  const watchUrlFor = (urlPath: string, token?: string | null): string => {
+    if (watchBase === "relay" && remote.joinUrl) {
+      const t = token || urlPath.replace(/^\/watch\//, "");
+      return `${remote.joinUrl}/${t}`;
+    }
+    const base = watchBase === "relay" && remote.origin ? remote.origin : window.location.origin;
+    return `${base}${urlPath}`;
+  };
+
+  const selectWatchUrl = (id: string) => {
+    const el = document.querySelector<HTMLElement>(`[data-watch-url="${id}"]`);
+    if (!el) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  };
+
+  const handleCopyWatchItem = async (item: WatchLinkItem) => {
+    if (item.token) {
+      await copyValue(`watch-item-${item.id}`, watchUrlFor(`/watch/${item.token}`, item.token));
+      return;
+    }
+    if (watchBusy) return;
+    setWatchBusy(true);
+    try {
+      // 必须在点击手势内同步发起轮换并预占剪贴板，否则 await 网络请求后浏览器会拒绝写入剪贴板
+      const rotatedPromise = rotateOrRebuildWatchLink(item);
+      const urlPromise = rotatedPromise.then((rotated) => {
+        setWatchLinks((prev) => {
+          const updated: WatchLinkItem = {
+            ...item,
+            id: rotated.id,
+            expiresAt: rotated.expiresAt,
+            token: rotated.token,
+          };
+          if (prev.some((x) => x.id === item.id)) {
+            return prev.map((x) => (x.id === item.id ? updated : x));
+          }
+          return [updated, ...prev.filter((x) => x.id !== rotated.id)];
+        });
+        return watchUrlFor(rotated.urlPath, rotated.token);
+      });
+      const copyPromise = copyDeferredToClipboard(urlPromise);
+      const rotated = await rotatedPromise;
+      const ok = await copyPromise;
+      const copyKey = `watch-item-${rotated.id}`;
+      if (ok) {
+        setCopiedKey(copyKey);
+        setTimeout(() => setCopiedKey((cur) => (cur === copyKey ? null : cur)), 1600);
+      } else {
+        selectWatchUrl(rotated.id);
+      }
+      const suffix = rotated.legacy ? tr("（旧版后端不支持原地更新，建议重启 piweb 服务）") : "";
+      showFeedback(
+        ok ? "ok" : "err",
+        ok
+          ? `${tr("已更新并复制该链接（条目不变）")}${suffix}`
+          : `${tr("已生成新的只读链接，请手动复制")}${suffix}`,
+      );
+    } catch (err) {
+      showFeedback("err", err instanceof Error ? err.message : String(err));
+    } finally {
+      setWatchBusy(false);
+    }
+  };
   const orgUnaddedOptions = orgState.list
     .filter((m) => !data.sharedUsers.some((s) => s.uid === m.uid))
     .map((m) => ({ value: m.uid, label: m.name, sub: m.email }));
@@ -525,7 +628,7 @@ export function RemoteSettings({ initialSessionFile = null }: RemoteSettingsProp
                 value={watchBase}
                 ariaLabel={tr("链接地址")}
                 options={[
-                  { value: "relay", label: tr("Radius 公网地址") },
+                  { value: "relay", label: remote.joinUrl ? tr("Radius 邀请链接（免账号）") : tr("Radius 公网地址") },
                   { value: "local", label: tr("本机 / 局域网地址") },
                 ]}
                 onChange={(v) => setWatchBase(v as "local" | "relay")}
@@ -533,6 +636,27 @@ export function RemoteSettings({ initialSessionFile = null }: RemoteSettingsProp
             </div>
           )}
         </div>
+
+        {watchBase === "relay" && remote.joinUrl && (
+          <p className="rmc-hint" style={{ marginTop: 8 }}>
+            {tr("通过 Radius 邀请链接打开：对方可选自己的 Radius 账号，或无需账号继续观看。")}
+          </p>
+        )}
+        {watchBase === "local" && !remote.on && (
+          <div className="set-banner warn rmc-banner" style={{ marginTop: 8 }}>
+            {tr("本机远程访问未开启：当前只能生成 127.0.0.1 本地地址，发给别人无法打开。请先开启上方「本机远程访问」并等待状态变为「在线」，再重新生成 Radius 邀请链接。")}
+          </div>
+        )}
+        {watchBase === "local" && remote.on && (
+          <p className="rmc-hint" style={{ marginTop: 8 }}>
+            {tr("当前为本机/局域网地址：只有本机或同一局域网的设备能打开。要发给异地朋友，请等上方「本机远程访问」状态变为「在线」后，选择 Radius 邀请链接。")}
+          </p>
+        )}
+        {watchBase === "relay" && !remote.joinUrl && data.sharedUsers.length === 0 && (
+          <div className="set-banner warn rmc-banner" style={{ marginTop: 8 }}>
+            {tr("当前白名单为空：公网链接除你本人外都会被 Radius 网关拦截，请先在下方添加对方的 Radius ID。")}
+          </div>
+        )}
 
         <div className="rmc-actions">
           <button type="button" className="btn primary" disabled={watchBusy || !watchSel} onClick={() => void handleCreateWatch()}>
@@ -542,8 +666,8 @@ export function RemoteSettings({ initialSessionFile = null }: RemoteSettingsProp
 
         {watchCreated && (
           <div className="rmc-url-row" style={{ marginTop: 10 }}>
-            <code className="rmc-url" title={`${remoteBase}${watchCreated.urlPath}`}>{remoteBase}{watchCreated.urlPath}</code>
-            <button type="button" className="btn" onClick={() => void copyValue("watchUrl", `${remoteBase}${watchCreated.urlPath}`)}>
+            <code className="rmc-url rmc-watch-url-wrap">{watchUrlFor(watchCreated.urlPath)}</code>
+            <button type="button" className="btn" onClick={() => void copyValue("watchUrl", watchUrlFor(watchCreated.urlPath))}>
               {copiedKey === "watchUrl" ? tr("已复制") : tr("复制链接")}
             </button>
           </div>
@@ -554,18 +678,36 @@ export function RemoteSettings({ initialSessionFile = null }: RemoteSettingsProp
             {watchLinks.map((item) => {
               const s = watchSessions.find((x) => x.file === item.sessionFile);
               const active = item.viewers > 0;
+              const url = item.token ? watchUrlFor(`/watch/${item.token}`, item.token) : null;
+              const remainMs = item.expiresAt - Date.now();
+              const copyKey = `watch-item-${item.id}`;
               return (
-                <div key={item.id} className="rmc-row">
+                <div key={item.id} className="rmc-row rmc-watch-item">
                   <div className="rmc-row-main">
                     <div className="rmc-row-title">
-                      <span>{s ? s.title || s.name : tr("已分享会话")}</span>
+                      <span>{s ? s.title || s.name || item.sessionFile.split("/").pop() : tr("已分享会话")}</span>
                       <span className={`rmc-viewers${active ? " on" : ""}`}>
                         {active ? `● ${tr("{n} 人正在看", { n: item.viewers })}` : tr("暂无观众")}
                       </span>
                     </div>
-                    <div className="rmc-hint">{tr("有效至 {time}", { time: new Date(item.expiresAt).toLocaleString() })}</div>
+                    <div className="rmc-ttl-line">
+                      <span className={`rmc-ttl${remainMs < 3600_000 ? " soon" : ""}`}>
+                        {tr("剩余 {t}", { t: formatRemainingCompact(remainMs) })}
+                      </span>
+                      <span className="rmc-hint">{new Date(item.expiresAt).toLocaleString()}</span>
+                    </div>
+                    {url ? (
+                      <code className="rmc-url rmc-watch-url-box" data-watch-url={item.id} onClick={() => void handleCopyWatchItem(item)}>{url}</code>
+                    ) : (
+                      <span className="rmc-hint">{tr("早期链接尚未保存完整地址，点「复制链接」会在本条内更新并复制，不会新增条目")}</span>
+                    )}
                   </div>
-                  <button type="button" className="btn" disabled={watchBusy} onClick={() => void handleRevokeWatch(item.id)}>{tr("撤销此链接")}</button>
+                  <div className="rmc-watch-actions">
+                    <button type="button" className="btn" disabled={watchBusy} onClick={() => void handleCopyWatchItem(item)}>
+                      {copiedKey === copyKey ? tr("已复制") : tr("复制链接")}
+                    </button>
+                    <button type="button" className="btn" disabled={watchBusy} onClick={() => void handleRevokeWatch(item.id)}>{tr("撤销此链接")}</button>
+                  </div>
                 </div>
               );
             })}

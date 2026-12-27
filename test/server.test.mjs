@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,6 +112,38 @@ test("server: 安全校验、ETag 与崩溃兜底", async (t) => {
     assert.ok(body.homeDir.length > 0);
     assert.equal(typeof body.defaultCwd, "string");
     assert.ok(body.defaultCwd.length > 0);
+  });
+
+  await t.test("/api/prefs 读写共享默认目录并与 /api/health 联动", async () => {
+    const initial = await (await fetch(`${BASE}/api/prefs`)).json();
+    assert.equal(initial.ok, true);
+    assert.equal(initial.customDefaultCwd, "");
+    assert.equal(initial.defaultCwd, process.cwd());
+
+    const bad = await fetch(`${BASE}/api/prefs`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ defaultCwd: join(temp, "missing-dir") }),
+    });
+    assert.equal(bad.status, 400);
+
+    const saved = await (await fetch(`${BASE}/api/prefs`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ defaultCwd: temp }),
+    })).json();
+    const realTemp = await realpath(temp);
+    assert.equal(saved.customDefaultCwd, realTemp);
+    const health = await (await fetch(`${BASE}/api/health`)).json();
+    assert.equal(health.defaultCwd, realTemp);
+
+    const cleared = await (await fetch(`${BASE}/api/prefs`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ defaultCwd: "" }),
+    })).json();
+    assert.equal(cleared.customDefaultCwd, "");
+    assert.equal(cleared.defaultCwd, process.cwd());
   });
 
   await t.test("非法 URL 编码返回 400 且进程不崩溃", async () => {

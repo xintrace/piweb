@@ -547,13 +547,27 @@ export async function rpcQueueMessage(
   sessionFile: string,
   message: string,
   streamingBehavior: "steer" | "followUp",
+  images?: readonly { base64: string; mimeType: string }[],
 ): Promise<RpcRecord> {
-  return rpcCommand(cwd, sessionFile, { id: `queue-${Date.now()}`, type: "prompt", message, streamingBehavior });
+  const command: Record<string, unknown> = { id: `queue-${Date.now()}`, type: "prompt", message, streamingBehavior };
+  if (images && images.length > 0) command.images = toRpcImages(images);
+  return rpcCommand(cwd, sessionFile, command);
+}
+
+function toRpcImages(images: readonly { base64: string; mimeType: string }[]) {
+  return images.map((i) => ({ type: "image", data: i.base64, mimeType: i.mimeType }));
 }
 
 /** 非排队的方式直接发起一轮对话（用于“立即发送”） */
-export async function rpcPrompt(cwd: string, sessionFile: string, message: string): Promise<RpcRecord> {
-  return rpcCommand(cwd, sessionFile, { id: `prompt-${Date.now()}`, type: "prompt", message });
+export async function rpcPrompt(
+  cwd: string,
+  sessionFile: string,
+  message: string,
+  images?: readonly { base64: string; mimeType: string }[],
+): Promise<RpcRecord> {
+  const command: Record<string, unknown> = { id: `prompt-${Date.now()}`, type: "prompt", message };
+  if (images && images.length > 0) command.images = toRpcImages(images);
+  return rpcCommand(cwd, sessionFile, command);
 }
 
 export async function rpcRename(cwd: string, sessionFile: string, name: string) {
@@ -649,7 +663,9 @@ export interface RpcLive {
   model?: string;
   modelName?: string;
   thinkingLevel?: string;
+  pendingMessageCount?: number;
   live?: LiveTurnSnapshot | null;
+  queue?: { steering: string[]; followUp: string[] } | null;
 }
 
 export async function rpcLive(sessionFile: string): Promise<RpcLive> {
@@ -1527,6 +1543,30 @@ export function revokeWatchShareLink(id: string): Promise<{ ok: boolean }> {
   return remoteRequest("/api/watch-share/revoke", "POST", { id });
 }
 
+export function rotateWatchShareLink(id: string): Promise<{ id: string; token: string; urlPath: string; expiresAt: number }> {
+  return remoteRequest("/api/watch-share/rotate", "POST", { id });
+}
+
+/**
+ * 为没有明文 token 的旧链接重新生成可复制地址。
+ * 新后端在原条目内轮换 token；旧版后端尚未提供 /api/watch-share/rotate（404 not found）时，
+ * 退回为新建同会话、同剩余有效期的链接并撤销旧条目。
+ */
+export async function rotateOrRebuildWatchLink(
+  item: WatchLinkItem,
+): Promise<{ id: string; token: string; urlPath: string; expiresAt: number; legacy: boolean }> {
+  try {
+    const rotated = await rotateWatchShareLink(item.id);
+    return { ...rotated, legacy: false };
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 404 || err.message.trim().toLowerCase() !== "not found") throw err;
+    const ttlSeconds = Math.max(60, Math.floor((item.expiresAt - Date.now()) / 1000));
+    const created = await createWatchShareLink({ sessionFile: item.sessionFile, ttlSeconds });
+    await revokeWatchShareLink(item.id).catch(() => {});
+    return { id: created.id, token: created.token, urlPath: created.urlPath, expiresAt: created.expiresAt, legacy: true };
+  }
+}
+
 export async function redeemWatchToken(token: string): Promise<{ info: WatchInfoPayload; ticket: string }> {
   const res = await fetch("/api/watch/redeem", {
     method: "POST",
@@ -1545,4 +1585,47 @@ export async function fetchWatchInfo(ticket: string): Promise<WatchInfoPayload> 
   if (!res.ok) throw await responseError(res, `HTTP ${res.status}`);
   const data = (await res.json()) as { info: WatchInfoPayload };
   return data.info;
+}
+
+export interface ServerUiPrefs {
+  /** 生效的默认目录（未显式配置时为服务端进程目录） */
+  defaultCwd: string;
+  /** 用户在服务端显式保存的默认目录（未设置为空串） */
+  customDefaultCwd: string;
+}
+
+/** 读取服务端持久化的界面偏好；旧版后端未提供该接口（回退 HTML 页面）时返回 null */
+export async function fetchServerUiPrefs(): Promise<ServerUiPrefs | null> {
+  try {
+    const res = await fetch("/api/prefs", { cache: "no-store" });
+    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
+    const data = await res.json();
+    if (!data || data.ok !== true || typeof data.defaultCwd !== "string") return null;
+    return {
+      defaultCwd: data.defaultCwd,
+      customDefaultCwd: typeof data.customDefaultCwd === "string" ? data.customDefaultCwd : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 保存默认新会话目录到服务端（空串表示恢复服务端默认）；返回保存后的偏好或 null */
+export async function putServerDefaultCwd(defaultCwd: string): Promise<ServerUiPrefs | null> {
+  try {
+    const res = await fetch("/api/prefs", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ defaultCwd }),
+    });
+    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
+    const data = await res.json();
+    if (!data || data.ok !== true || typeof data.defaultCwd !== "string") return null;
+    return {
+      defaultCwd: data.defaultCwd,
+      customDefaultCwd: typeof data.customDefaultCwd === "string" ? data.customDefaultCwd : "",
+    };
+  } catch {
+    return null;
+  }
 }

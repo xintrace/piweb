@@ -156,3 +156,24 @@ test("contextTokens 估算：压缩后尚未产生新 usage 时按摘要 + 保�
   const v3 = await parser.parseSessionFile(file);
   assert.equal(v3.contextTokens, 2000);
 });
+
+test("标签透明：运行中追加的 label 与后续条目成为兄弟时不产生伪分支", async (t) => {
+  const lines = [
+    JSON.stringify({ type: "session", id: "sess-l", cwd: "/tmp/p" }),
+    JSON.stringify(msg(sid(1), null, "user", "问题")),
+    JSON.stringify(msg(sid(2), sid(1), "assistant", "回答")),
+    // 运行中给历史轮打标签：此时 leaf 仍是 id-2
+    JSON.stringify({ type: "label", id: sid(3), parentId: sid(2), targetId: sid(2), label: "标签A" }),
+    // 随后运行时又把新条目挂在 id-2 上，与 label 条目成为兄弟
+    JSON.stringify(msg(sid(4), sid(2), "user", "后续问题")),
+    // 再在最新叶子上追加一条 label（label 自身作为叶子）
+    JSON.stringify({ type: "label", id: sid(5), parentId: sid(4), targetId: sid(1), label: "标签B" }),
+  ];
+  const file = await makeFixture(t, lines);
+  const v = await createSessionParser().parseSessionFile(file);
+  assert.equal(v.branches.length, 1, "不应因 label 条目产生额外分支");
+  assert.equal(v.branches[0].leafId, sid(4));
+  assert.equal(v.branches[0].active, true);
+  assert.deepEqual(v.branches[0].entryIds, [sid(1), sid(2), sid(4)]);
+  assert.deepEqual(v.labels, { [sid(2)]: "标签A", [sid(1)]: "标签B" });
+});

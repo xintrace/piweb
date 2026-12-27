@@ -21,6 +21,7 @@ import { createModelsConfigService } from "./server/models-config.mjs";
 import { createSseChannel, createDeltaCoalescer, diffSessionList } from "./server/sse-stream.mjs";
 import { createRadiusRemote } from "./server/radius-remote.mjs";
 import { createWatchShare } from "./server/watch-share.mjs";
+import { createVoiceService, VoiceError, VOICE_MAX_BYTES } from "./server/voice.mjs";
 import {
   json,
   jsonWithEtag,
@@ -328,6 +329,23 @@ async function saveArchivedIds() {
 
 // 被 piweb 关闭的模型：存自己的 JSON（沿用 pi-station-* 文件名以兼容已有数据），不改 pi 的 models.json（内置模型也无法在其中关闭）
 const DISABLED_MODELS_FILE = join(AGENT_DIR, "pi-station-disabled-models.json");
+// 界面跨端共享偏好（目前主要是默认新会话目录）：存服务端文件，手机与电脑读同一份
+const UI_PREFS_FILE = join(AGENT_DIR, "pi-station-prefs.json");
+
+async function readUiPrefs() {
+  try {
+    const raw = JSON.parse(await readFile(UI_PREFS_FILE, "utf8"));
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw;
+  } catch {}
+  return {};
+}
+
+async function writeUiPrefs(patch) {
+  const cur = await readUiPrefs();
+  const next = { ...cur, ...patch };
+  await writeTextAtomic(UI_PREFS_FILE, JSON.stringify(next, null, 2) + "\n");
+  return next;
+}
 // pi CLI 可执行文件：默认从 PATH 查找，可通过 PIWEB_PI_BIN 覆盖
 const PI_BIN = process.env.PIWEB_PI_BIN ?? process.env.PI_STATION_PI_BIN ?? "pi";
 
@@ -985,12 +1003,43 @@ const server = createServer(async (req, res) => {
   }
 
   if (path === "/api/health") {
+    const prefs = await readUiPrefs();
     return json(res, 200, {
       ok: true,
       sessionsRoot: SESSIONS_ROOT,
       homeDir: homedir(),
-      defaultCwd: process.cwd(),
+      defaultCwd: (typeof prefs.defaultCwd === "string" && prefs.defaultCwd.trim()) || process.cwd(),
     });
+  }
+
+  // 跨端共享的界面偏好：默认新会话目录（重启后生效；未重启时前端回退 localStorage）
+  if (path === "/api/prefs" && req.method === "GET") {
+    const prefs = await readUiPrefs();
+    const customDefaultCwd = typeof prefs.defaultCwd === "string" ? prefs.defaultCwd : "";
+    return json(res, 200, { ok: true, defaultCwd: customDefaultCwd || process.cwd(), customDefaultCwd });
+  }
+  if (path === "/api/prefs" && req.method === "PUT") {
+    try {
+      const body = await readJsonBody(req);
+      const patch = {};
+      if (body && body.defaultCwd !== undefined) {
+        const raw = String(body.defaultCwd ?? "").trim();
+        if (!raw) {
+          patch.defaultCwd = "";
+        } else {
+          try {
+            patch.defaultCwd = await normalizeCwd(raw);
+          } catch {
+            return json(res, 400, { error: "目录不存在" });
+          }
+        }
+      }
+      const prefs = await writeUiPrefs(patch);
+      const customDefaultCwd = typeof prefs.defaultCwd === "string" ? prefs.defaultCwd : "";
+      return json(res, 200, { ok: true, defaultCwd: customDefaultCwd || process.cwd(), customDefaultCwd });
+    } catch (e) {
+      return json(res, 500, { error: String(e?.message ?? e) });
+    }
   }
 
   if (path === "/api/pi-status" && req.method === "GET") {
@@ -1073,6 +1122,9 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   });
 }
 
+// 只读围观链接管理器在 Radius 之后初始化：远程管理器通过闭包在运行时读取它的 admission 名单
+let watchShare = null;
+
 // Radius 远程访问（默认关闭，未登录时不发起任何外部连接）
 const remoteManager = createRadiusRemote({
   agentDir: AGENT_DIR,
@@ -1081,10 +1133,12 @@ const remoteManager = createRadiusRemote({
     return addr && typeof addr === "object" ? addr.port : undefined;
   },
   openBrowserFn: openBrowser,
+  getAdmissions: () => watchShare?.listAdmissions() ?? [],
+  isAdmissionAllowed: (admission) => watchShare?.isAdmissionAllowed(admission) === true,
 });
 
 // 会话级只读围观链接（带 cookie 沙箱与按会话隔离的 SSE）
-const watchShare = createWatchShare({
+watchShare = createWatchShare({
   agentDir: AGENT_DIR,
   buildInfo: async (link) => {
     const s = await findSessionDetailSource(link.sessionFile);
@@ -1121,6 +1175,13 @@ const watchShare = createWatchShare({
         : null,
     };
   },
+  // 撤销/过期时 watch-share 已先向 SSE 写入 ended 帧，稍等片刻再关渠道，避免 ended 在送达前被掐断
+  onAdmissionsChanged: () => {
+    const timer = setTimeout(() => {
+      void remoteManager.syncAdmissions().catch((err) => console.warn(`[piweb watch] 同步 admission 名单失败: ${err?.message || err}`));
+    }, 250);
+    timer.unref?.();
+  },
 });
 
 server.listen(PORT, HOST, () => {
@@ -1148,6 +1209,8 @@ const rpcChannel = createSseChannel({});
 const rpcHosts = new Map();            // sessionFile/cwd/new-key -> { child, pending, sessionFile, ... }
 // 每个 sessionFile 当前流式输出的快照：新窗口/切回会话时恢复实时文本，不必等下一段 delta
 const liveTurns = new Map();           // sessionFile -> { running, text, thinking, thinkingActive, startedAt }
+// 每个 host 最近一次 queue_update 快照：切换会话或刷新页面后恢复排队列表（pi 只在队列变化时推送）
+const liveQueues = new Map();          // host.key -> { steering: string[], followUp: string[] }
 
 /** 运行 pi 子命令（如 pi install），收集输出；超时后强制结束 */
 function runPiCommand(args, cwd, timeoutMs = 180000) {
@@ -1412,6 +1475,12 @@ function startHost(cwd, sessionFile) {
         }
         continue;
       }
+      if (rec.type === "queue_update") {
+        liveQueues.set(host.key, {
+          steering: Array.isArray(rec.steering) ? rec.steering.map(String) : [],
+          followUp: Array.isArray(rec.followUp) ? rec.followUp.map(String) : [],
+        });
+      }
       if (rec.type === "agent_start") {
         host.running = true;
         host.msgTiming = null;
@@ -1500,6 +1569,7 @@ function startHost(cwd, sessionFile) {
       liveSessions.delete(host.sessionFile);
       liveTurns.delete(host.sessionFile);
     }
+    liveQueues.delete(host.key);
     broadcastSessionList();
     emitRpc("rpc", { type: "host_exit", key: host.key, _key: host.key, _sessionFile: host.sideChat ? null : host.sessionFile, code, signal, reason: host.closeReason ?? null });
   });
@@ -2377,6 +2447,10 @@ async function describePackagesScope(file) {
   return { path: f.path, exists: f.exists, mtime: f.mtime, error: f.error, packages };
 }
 
+// 本机语音转写（whisper.cpp），浏览器 Web Speech API 不可用时由前端录音上传
+const voiceService = createVoiceService();
+process.on("exit", () => voiceService.dispose());
+
 // RPC 路由（放在静态文件之前）
 const origHandler = server.listeners("request")[0];
 server.removeAllListeners("request");
@@ -2485,6 +2559,12 @@ async function handleWatchAdminApi(req, res, path) {
     if (path === "/api/watch-share/list" && req.method === "GET") {
       return json(res, 200, { links: watchShare.listLinks() });
     }
+    if (path === "/api/watch-share/rotate" && req.method === "POST") {
+      const body = await readJsonBody(req, 16 * 1024);
+      const rotated = await watchShare.rotateLink(String(body?.id || ""));
+      if (!rotated) return json(res, 404, { error: "链接不存在或已过期" });
+      return json(res, 200, { ...rotated, urlPath: `/watch/${rotated.token}` });
+    }
     if (path === "/api/watch-share/revoke" && req.method === "POST") {
       const body = await readJsonBody(req, 16 * 1024);
       await watchShare.revokeLink(String(body?.id || ""));
@@ -2502,7 +2582,99 @@ function isWatchSandboxed(req, url) {
   return watchShare.hasWatchCredential(req, url) || nonOwnerRelay;
 }
 
+/** Radius 免账号邀请链接（join URL）的本地路径前缀，需与 HostLink 的 join_prefix 一致。 */
+const INVITE_PREFIX = "/_piweb/invite/";
+
+async function sendIndexHtml(req, res, extraHeaders = {}) {
+  try {
+    const data = await readFile(join(DIST, "index.html"));
+    const headers = {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      ...extraHeaders,
+    };
+    const accept = String(req.headers["accept-encoding"] ?? "");
+    if (data.length >= 1024 && /\bgzip\b/.test(accept)) {
+      const buf = await gzipAsync(data);
+      headers["content-encoding"] = "gzip";
+      headers["content-length"] = String(buf.length);
+      headers.vary = "Accept-Encoding";
+      res.writeHead(200, headers);
+      res.end(buf);
+      return;
+    }
+    headers["content-length"] = String(data.length);
+    res.writeHead(200, headers);
+    res.end(data);
+  } catch {
+    res.writeHead(404);
+    res.end("not found");
+  }
+}
+
+/**
+ * 处理 Radius 邀请链接转来的访客：
+ * - joining（无 Radius 账号）：校验围观 token 并登记 admission，上报 Radius 后返回带 x-radius-admit 的页面，
+ *   Radius 据此设置 guest cookie；
+ * - joiningUser（已登录 Radius）：把该用户加入白名单并跳到普通 /watch/<token>，走 Radius 登录态；
+ * - guest（已准入后刷新）或本地访问：直接返回页面/跳转。
+ */
+async function handleInvitePath(req, res, path) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    return json(res, 405, { error: "method not allowed" });
+  }
+  const raw = path.slice(INVITE_PREFIX.length);
+  const token = /^[A-Za-z0-9_-]+$/.test(raw) ? raw : "";
+  const mark = remoteManager.relayPrincipal(req);
+  const kind = mark?.kind ?? null;
+
+  if (kind === null || kind === "owner") {
+    if (!token) return sendIndexHtml(req, res);
+    res.writeHead(302, { location: `/watch/${token}`, "cache-control": "no-store" });
+    return res.end();
+  }
+  if (kind === "guest") {
+    return sendIndexHtml(req, res);
+  }
+  if (kind === "joining") {
+    const admission = mark.subject;
+    if (!token || !admission || !watchShare.resolveToken(token)) return sendIndexHtml(req, res);
+    const admitted = await watchShare.admit(token, admission);
+    if (!admitted) return sendIndexHtml(req, res);
+    const reported = await remoteManager.syncAdmissions();
+    if (!reported) {
+      res.writeHead(502, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+      return res.end("暂时无法完成分享链接准入，请稍后重试。");
+    }
+    return sendIndexHtml(req, res, { "x-radius-admit": admission });
+  }
+  if (kind === "joiningUser") {
+    const uid = mark.subject;
+    if (!token || !uid || !watchShare.resolveToken(token)) return sendIndexHtml(req, res);
+    try {
+      await remoteManager.addShare({ uid });
+    } catch (err) {
+      // 自己的账号打开自己的邀请链接无需加名单，其余错误继续处理
+      if (remoteManager.getSnapshot().user?.principal !== uid) {
+        return json(res, err?.statusCode ?? 500, { error: String(err?.message || err) });
+      }
+    }
+    const reported = await remoteManager.syncAdmissions();
+    const origin = remoteManager.getSnapshot().remote.origin;
+    if (reported && origin) {
+      res.writeHead(302, { location: `${origin}/watch/${token}`, "cache-control": "no-store" });
+      return res.end();
+    }
+    res.writeHead(502, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+    return res.end("暂时无法完成分享链接准入，请稍后重试。");
+  }
+  return json(res, 403, { error: "forbidden" });
+}
+
 async function handleRequest(req, res, url, path) {
+  if (path.startsWith(INVITE_PREFIX)) {
+    return handleInvitePath(req, res, path);
+  }
   if (path === "/api/watch" || path.startsWith("/api/watch/")) {
     return handleWatchPublicApi(req, res, url, path);
   }
@@ -2515,6 +2687,36 @@ async function handleRequest(req, res, url, path) {
   if (path === "/api/remote" || path.startsWith("/api/remote/")) {
     return handleRemoteApi(req, res, path);
   }
+  // ---- 语音转写：本机 whisper.cpp 离线识别 ----
+  if (path === "/api/voice/status" && req.method === "GET") {
+    return json(res, 200, { ok: true, ...voiceService.status() });
+  }
+  if (path === "/api/voice/transcribe" && req.method === "POST") {
+    try {
+      let buf;
+      try {
+        buf = await readBufferBody(req, VOICE_MAX_BYTES);
+      } catch (e) {
+        if (String(e?.message ?? e) === "body too large") {
+          return json(res, 413, { error: "录音超过 25MB 上限" });
+        }
+        throw e;
+      }
+      if (buf.length === 0) return json(res, 400, { error: "音频为空" });
+      const lang = url.searchParams.get("lang") ?? "auto";
+      const result = await voiceService.transcribe({ buffer: buf, lang });
+      return json(res, 200, { ok: true, ...result });
+    } catch (e) {
+      if (e instanceof VoiceError) {
+        if (e.code === "unavailable") return json(res, 503, { error: e.message, code: e.code });
+        if (e.code === "bad-audio") return json(res, 400, { error: e.message, code: e.code });
+        if (e.code === "timeout") return json(res, 504, { error: e.message, code: e.code });
+        return json(res, 502, { error: e.message, code: e.code });
+      }
+      return json(res, 500, { error: String(e?.message ?? e) });
+    }
+  }
+
   if (path === "/api/rpc/events" && req.method === "GET") {
     res.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
@@ -2746,7 +2948,17 @@ async function handleRequest(req, res, url, path) {
         model: d.model?.provider ? `${d.model.provider}/${d.model.id}` : (d.model?.id ?? ""),
         modelName: d.model?.name ?? "",
         thinkingLevel: d.thinkingLevel ?? "",
+        pendingMessageCount: typeof d.pendingMessageCount === "number" ? d.pendingMessageCount : undefined,
         live: live ?? null,
+        queue: (() => {
+          const q = liveQueues.get(host.key);
+          const pendingCount = typeof d.pendingMessageCount === "number" ? d.pendingMessageCount : null;
+          // 队列数与 get_state 对不上时不返回过期快照，前端保留本地缓存
+          if (pendingCount === null) return q ?? null;
+          if (q && q.steering.length + q.followUp.length === pendingCount) return q;
+          if (pendingCount === 0) return { steering: [], followUp: [] };
+          return q ?? null;
+        })(),
       });
     } catch (e) {
       return json(res, 500, { error: String(e) });

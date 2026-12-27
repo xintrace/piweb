@@ -210,6 +210,7 @@ export interface RemoteSnapshot {
     status: "off" | "connecting" | "online" | "offline";
     problem: string | null;
     origin: string | null;
+    joinUrl: string | null;
     shellUrl: string | null;
     serverId: string;
   };
@@ -246,4 +247,6 @@ export interface WatchLinkItem {
   createdAt: number;
   expiresAt: number;
   viewers: number;
+  /** 本进程内存中保留的明文 token（用于机主在列表直接复制原链接；重启前的旧链接为 null） */
+  token?: string | null;
 }

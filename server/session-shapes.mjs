@@ -146,25 +146,20 @@ function buildSessionBranches(allEntries, activeLeafId) {
     if (e.id) byId.set(e.id, e);
   }
   for (const e of allEntries) {
-    if (!e.id) continue;
+    if (!e.id || e.type === "label") continue;
     const pid = e.parentId && byId.has(e.parentId) ? e.parentId : null;
     if (pid) childCount.set(pid, (childCount.get(pid) ?? 0) + 1);
   }
-  // 叶子节点：没有子节点的条目；若叶子本身是 label 条目，沿 parentId 找最近的非 label 祖先
+  // 叶子节点：没有（非 label）子节点的条目；label 条目对树结构完全透明，
+  // 避免运行中追加的 label 与运行时后续写入的条目成为兄弟时被误判成新分支
   const leafCandidates = [];
   const seenLeaves = new Set();
   for (const e of allEntries) {
-    if (!e.id) continue;
+    if (!e.id || e.type === "label") continue;
     if ((childCount.get(e.id) ?? 0) > 0) continue;
-    let cur = e;
-    const guard = new Set();
-    while (cur && cur.type === "label" && cur.parentId && byId.has(cur.parentId) && !guard.has(cur.id)) {
-      guard.add(cur.id);
-      cur = byId.get(cur.parentId);
-    }
-    if (!cur || !cur.id || cur.type === "label" || seenLeaves.has(cur.id)) continue;
-    seenLeaves.add(cur.id);
-    leafCandidates.push(cur.id);
+    if (seenLeaves.has(e.id)) continue;
+    seenLeaves.add(e.id);
+    leafCandidates.push(e.id);
   }
   if (leafCandidates.length === 0 && activeLeafId) leafCandidates.push(activeLeafId);
 

@@ -2,6 +2,15 @@
 
 export const DRAFT_PREFIX = "draft:";
 
+/** 是否触屏/粗指针设备：用于避免弹层搜索框自动聚焦时主动弹出软键盘 */
+export function isCoarsePointer(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches
+  );
+}
+
 export function isDraftId(id: string | null): boolean {
   return Boolean(id && id.startsWith(DRAFT_PREFIX));
 }
@@ -119,10 +128,19 @@ export function partialResultText(partialResult: unknown): string {
 
 export type QueueKind = "steer" | "followUp";
 
+/** 排队消息附带的图片：pi 的 queue_update / clear_queue 只回文本，图片由前端本地保留 */
+export interface QueueImage {
+  base64: string;
+  mimeType: string;
+  dataUrl?: string;
+  name?: string;
+}
+
 export interface QueueEntry {
   id: string;
   text: string;
   kind: QueueKind;
+  images?: QueueImage[];
 }
 
 let queueIdSeq = 0;
@@ -132,7 +150,40 @@ export function nextQueueId(): string {
   return `q-${Date.now().toString(36)}-${queueIdSeq.toString(36)}`;
 }
 
-/** 把服务端 queue_update 的文本数组映射为带稳定 id 的列表；相同 kind+text 按出现次数复用旧 id */
+/** 给尚无图片的排队条目补回本地暂存的图片；同文本按出现顺序消费，返回新的消费后暂存列表 */
+export function attachPendingQueueImages<T extends QueueImage>(
+  items: QueueEntry[],
+  pending: { text: string; images: T[] }[],
+): { items: QueueEntry[]; remaining: { text: string; images: T[] }[] } {
+  if (items.length === 0 || pending.length === 0) return { items, remaining: pending };
+  const used = new Set<number>();
+  let changed = false;
+  const next = items.map((item) => {
+    if (item.images && item.images.length > 0) return item;
+    const idx = pending.findIndex((p, i) => !used.has(i) && p.text === item.text && p.images.length > 0);
+    if (idx < 0) return item;
+    used.add(idx);
+    changed = true;
+    return { ...item, images: pending[idx]!.images };
+  });
+  return { items: changed ? next : items, remaining: pending.filter((_, i) => !used.has(i)) };
+}
+
+/** 从本地排队条目里按文本列表取出对应图片（clear_queue 只回文本时用于把图片放回输入框） */
+export function collectQueueImages(items: QueueEntry[], texts: string[]): QueueImage[] {
+  if (items.length === 0 || texts.length === 0) return [];
+  const used = new Set<number>();
+  const out: QueueImage[] = [];
+  for (const text of texts) {
+    const idx = items.findIndex((item, i) => !used.has(i) && item.text === text);
+    if (idx < 0) continue;
+    used.add(idx);
+    out.push(...(items[idx]!.images ?? []));
+  }
+  return out;
+}
+
+/** 把服务端 queue_update 的文本数组映射为带稳定 id 的列表；相同 kind+text 按出现次数复用旧 id（含本地保留的 images） */
 export function reconcileQueue(prev: QueueEntry[], steering: string[], followUp: string[]): QueueEntry[] {
   const pool = prev.map((item) => ({ item, used: false }));
   const pick = (text: string, kind: QueueKind): QueueEntry => {
@@ -202,4 +253,15 @@ export function queuedOutgoingIds(outgoing: { id: string; text: string }[], queu
     }
   }
   return ids;
+}
+
+/** 剩余时长紧凑格式（如 "2d 3h"、"5h 12m"、"8m"），中英文界面均可读 */
+export function formatRemainingCompact(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${Math.max(1, m)}m`;
 }

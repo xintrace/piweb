@@ -27,6 +27,8 @@ const IDLE_MS = 20_000;
 const LOST_MS = 60_000;
 const REPLACED = { code: 1012, reason: "Server host replaced" };
 const DEFAULT_WINDOW_BYTES = 256 * 1024;
+/** 免账号邀请链接（joining / joiningUser）唯一可访问的本机路径前缀，必须与服务端 /connect 的 join_prefix 一致。 */
+const JOIN_PREFIX = "/_piweb/invite/";
 
 /** 与官方一致的墙钟心跳：20s 静默发 ping，60s 无消息视为断开。 */
 export function heartbeat(now, heard, pinged) {
@@ -72,8 +74,9 @@ function relayWsUrl(gateway, path) {
  * - gateway, serverId, name(), getBearer(), getPort(), secret
  * - owner: { principal, organization }
  * - isUserAllowed(uid) -> boolean
+ * - isAdmissionAllowed(admission) -> boolean（Radius 无账号访客的 admission 是否仍被允许）
  * - bridge: string | undefined（undefined 时不传 bridge 参数）
- * - onStatus(status, problemMessage?), onOrigin(origin), onConnected(), logger
+ * - onStatus(status, problemMessage?), onAddresses({ origin, joinUrl }), onConnected(), logger
  */
 export class HostLink {
   constructor(opts) {
@@ -111,6 +114,17 @@ export class HostLink {
     }
   }
 
+  /** 关闭已不被允许的 admission（无账号访客）渠道；owner / user 渠道不受影响。 */
+  closeAdmissionChannels(keepAdmission) {
+    const link = this.currentLink;
+    if (!link) return;
+    for (const [id, entry] of [...link.channels.entries()]) {
+      if (entry.principalKind !== "guest") continue;
+      if (keepAdmission(entry.subject)) continue;
+      link.closeEntry(id, 1008);
+    }
+  }
+
   async loop(signal) {
     let backoff = RETRY_MIN_MS;
     let claim = "replace";
@@ -122,6 +136,22 @@ export class HostLink {
         waitMs: 0,
       }));
       if (signal.aborted) return;
+      if (ended.kind === "failed" && ended.authInvalid) {
+        // 隧道握手 401：交给上层强制刷新 token（成功则立即重连；确认 refresh 失效则由上层退出登录并停掉 link）
+        this.opts.onDiag?.("link-auth-invalid", { problem: ended.problem });
+        const recovered = this.opts.onAuthInvalid
+          ? await this.opts.onAuthInvalid().catch((err) => {
+              this.opts.logger?.warn?.(`[piweb remote] 处理隧道 401 失败: ${err?.message || err}`);
+              return false;
+            })
+          : false;
+        if (signal.aborted) return;
+        if (recovered) {
+          backoff = RETRY_MIN_MS;
+          claim = "replace";
+          continue;
+        }
+      }
       if (ended.kind !== "failed") {
         backoff = RETRY_MIN_MS;
         claim = ended.kind === "replaced" ? "wait" : "replace";
@@ -144,7 +174,7 @@ export class HostLink {
     if (name) url.searchParams.set("name", name.slice(0, 63));
     if (this.opts.bridge !== undefined) url.searchParams.set("bridge", this.opts.bridge);
     url.searchParams.set("channel_tickets", "1");
-    url.searchParams.set("join_prefix", "/_piweb/invite/");
+    url.searchParams.set("join_prefix", this.opts.joinPrefix ?? JOIN_PREFIX);
     if (claim === "replace") url.searchParams.set("replace", "1");
 
     const socket = new WebSocket(url, HOST_SUBPROTOCOL, {
@@ -180,6 +210,7 @@ class ActiveSocket {
     this.heard = Date.now();
     this.pinged = 0;
     this.why = null;
+    this.httpStatus = 0;
     this.waitMs = 0;
     this.beat = null;
     let settle;
@@ -191,7 +222,10 @@ class ActiveSocket {
       const host = this.host();
       if (host) {
         const addresses = addressesOf(response.headers);
-        if (addresses) host.opts.onOrigin(addresses.origin);
+        if (addresses) {
+          host.opts.onAddresses?.(addresses);
+          host.opts.onOrigin?.(addresses.origin);
+        }
       }
     });
       socket.on("open", () => {
@@ -205,6 +239,7 @@ class ActiveSocket {
     });
     socket.on("unexpected-response", (_req, response) => {
       const status = response.statusCode ?? 0;
+      this.httpStatus = status;
       const retryAfter = Number(response.headers["retry-after"]);
       response.resume();
       if (status === 429 && Number.isFinite(retryAfter)) {
@@ -229,7 +264,7 @@ class ActiveSocket {
       this.hostRef?.opts.onDiag?.("link-close", { code, reason: said.slice(0, 120), opened: this.opened });
       if (!this.opened) {
         const details = this.why || `握手未完成即关闭 (${code})`;
-        this.settle({ kind: "failed", problem: details, waitMs: this.waitMs });
+        this.settle({ kind: "failed", problem: details, waitMs: this.waitMs, authInvalid: this.httpStatus === 401 });
       } else if (code === REPLACED.code && said === REPLACED.reason) {
         this.settle({ kind: "replaced", problem: "已被同 ID 的另一条连接顶替" });
       } else {
@@ -356,6 +391,17 @@ class ActiveSocket {
       const allowed = this.hostRef?.opts.isUserAllowed(principal.id);
       if (allowed) return { kind: "user", subject: principal.id, userId: principal.id };
     }
+    // 无账号访客：Radius 用 admission 作为 guest 身份；只有已准入且仍被允许的 admission 放行
+    if (principal.kind === "guest") {
+      const allowed = this.hostRef?.opts.isAdmissionAllowed?.(principal.id);
+      if (allowed) return { kind: "guest", subject: principal.id, userId: null };
+      return undefined;
+    }
+    // 邀请链接上的新访客：joining 尚未准入；joiningUser 是已登录 Radius 的加入者
+    if (principal.kind === "joining") return { kind: "joining", subject: principal.id, userId: null };
+    if (principal.kind === "user" && principal.joining === true) {
+      return { kind: "joiningUser", subject: principal.id, userId: principal.id };
+    }
     return undefined;
   }
 
@@ -368,7 +414,8 @@ class ActiveSocket {
       return;
     }
     const info = this.principalInfo(msg.principal);
-    if (!info) {
+    const joinPath = head?.path?.startsWith(this.hostRef.opts.joinPrefix ?? JOIN_PREFIX) === true;
+    if (!info || ((info.kind === "joining" || info.kind === "joiningUser") && !joinPath)) {
       this.hostRef?.opts.onDiag?.("refuse", {
         id: id.slice(0, 8), kind, path: head.path.slice(0, 120), why: "principal-not-allowed",
         principalKind: msg.principal?.kind ?? null, principalId: msg.principal?.id ?? null,
@@ -416,7 +463,7 @@ class ActiveSocket {
           signal,
         );
       }
-      this.channels.set(id, { channel, userId: info.userId, kind, path: head.path.slice(0, 120), at: Date.now() });
+      this.channels.set(id, { channel, userId: info.userId, subject: info.subject, kind, principalKind: info.kind, path: head.path.slice(0, 120), at: Date.now() });
       const cleanPath = head.path.split("?")[0].slice(0, 100);
       if (kind === "ws" || cleanPath.startsWith("/api/")) {
         this.hostRef?.opts.onDiag?.(kind === "ws" ? "ws-open" : "http-api", { id: id.slice(0, 8), path: cleanPath, method: head.method, principalKind: info.kind });

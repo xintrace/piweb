@@ -45,6 +45,7 @@ import {
   type LucideIcon,
   MessageSquare,
   MessageSquarePlus,
+  Mic,
   PanelLeft,
   PanelRight,
   Paperclip,
@@ -56,6 +57,7 @@ import {
   RotateCcw,
   Search,
   Settings,
+  Share2,
   ShieldCheck,
   Shrink,
   Square,
@@ -117,6 +119,7 @@ export const AudioFileIcon = wrap(FileAudio);
 export const VideoFileIcon = wrap(FileVideoCamera);
 
 export const PaperclipIcon = wrap(Paperclip);
+export const MicIcon = wrap(Mic);
 export const TerminalIcon = wrap(SquareTerminal);
 export const DiffIcon = wrap(GitCompare);
 export const GitBranchIcon = wrap(GitBranch);
@@ -145,6 +148,7 @@ export const ExternalLinkIcon = wrap(ExternalLink);
 export const LogOutIcon = wrap(LogOut);
 export const ShieldIcon = wrap(ShieldCheck);
 export const UsersIcon = wrap(Users);
+export const Share2Icon = wrap(Share2);
 export const ChevronDownIcon = wrap(ChevronDown);
 export const ChevronLeftIcon = wrap(ChevronLeft);
 export const ChevronRightIcon = wrap(ChevronRight);

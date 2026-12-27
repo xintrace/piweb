@@ -1,5 +1,5 @@
 // 会话级只读围观（分享观看）后端管理器：
-// - token 只存 SHA-256 哈希（0600 原子落盘，重启保留），支持有效期与主动撤销；
+// - token 以 SHA-256 哈希校验，同时保存一份于 0600 权限的本地文件中供机主随时复制原链接（重启不丢），支持有效期与主动撤销；
 // - 客户端用路径中的 token 调 /api/watch/redeem 兑换 HttpOnly cookie（piweb_watch），
 //   之后浏览器所有请求（含 SSE、甚至用户在 DevTools 里手发的请求）都会自动带上该 cookie；
 // - 服务端在统一请求入口与终端 WS 升级处对带围观 cookie 的请求做硬白名单沙箱（仅放行 /api/watch/* 与静态资源），
@@ -17,6 +17,8 @@ const MAX_TTL_SECONDS = 7 * 24 * 3600;
 const DEFAULT_TTL_SECONDS = 24 * 3600;
 const LIVE_PUSH_INTERVAL_MS = 300;
 const FULL_INFO_INTERVAL_MS = 2500;
+const ADMISSION_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/;
+const MAX_ADMISSIONS_PER_LINK = 10_000;
 
 function hashToken(token) {
   return createHash("sha256").update(String(token)).digest();
@@ -38,6 +40,7 @@ export function createWatchShare({
   agentDir,
   buildInfo,      // async (link) => WatchInfo JSON（由 server.mjs 注入，使用现有 session parser）
   fetchLive,      // (link) => ({ running, live })（同步读内存 liveTurns，不打扰 agent）
+  onAdmissionsChanged, // () => void（免账号访客 admission 名单变化时通知上报 Radius）
   logger = console,
   now = () => Date.now(),
 }) {
@@ -60,6 +63,52 @@ export function createWatchShare({
     return links.find((l) => l.id === id) || null;
   }
 
+  function normalizeAdmissions(value) {
+    if (!Array.isArray(value)) return [];
+    const out = [];
+    for (const raw of value) {
+      if (typeof raw !== "string" || !ADMISSION_ID_RE.test(raw) || out.includes(raw)) continue;
+      out.push(raw);
+      if (out.length >= MAX_ADMISSIONS_PER_LINK) break;
+    }
+    return out;
+  }
+
+  function notifyAdmissionsChanged() {
+    try {
+      onAdmissionsChanged?.();
+    } catch (err) {
+      logger.warn?.(`[piweb watch] admission 名单变化通知失败: ${err?.message || err}`);
+    }
+  }
+
+  /** 按 token 查找有效链接（不创建围观会话），用于免账号邀请链接的准入校验。 */
+  function findLinkByToken(token) {
+    if (typeof token !== "string" || !token) return null;
+    const digest = hashToken(token);
+    for (const link of links) {
+      const stored = Buffer.from(link.tokenHash, "hex");
+      if (stored.length === digest.length && timingSafeEqual(stored, digest) && !isExpired(link)) return link;
+    }
+    return null;
+  }
+
+  function collectAdmissions(aliveOnly = true) {
+    const out = [];
+    const seen = new Set();
+    const nowMs = now();
+    for (const link of links) {
+      if (aliveOnly && isExpired(link, nowMs)) continue;
+      for (const id of link.admissions || []) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push(id);
+        if (out.length >= MAX_ADMISSIONS_PER_LINK) return out;
+      }
+    }
+    return out;
+  }
+
   function isExpired(link, t = now()) {
     return !link || link.expiresAt <= t;
   }
@@ -67,8 +116,10 @@ export function createWatchShare({
   async function purgeExpired() {
     const valid = links.filter((l) => !isExpired(l));
     if (valid.length !== links.length) {
+      const hadAdmissions = links.some((l) => !valid.includes(l) && (l.admissions?.length ?? 0) > 0);
       links = valid;
       await persist().catch((err) => logger.warn?.(`[piweb watch] 清理过期链接失败: ${err?.message || err}`));
+      if (hadAdmissions) notifyAdmissionsChanged();
     }
   }
 
@@ -76,14 +127,20 @@ export function createWatchShare({
     try {
       const raw = JSON.parse(await readFile(storeFile, "utf8"));
       if (Array.isArray(raw?.links)) {
-        links = raw.links.filter(
-          (l) =>
-            l &&
-            typeof l.id === "string" &&
-            typeof l.tokenHash === "string" &&
-            typeof l.sessionFile === "string" &&
-            typeof l.expiresAt === "number",
-        );
+        links = raw.links
+          .filter(
+            (l) =>
+              l &&
+              typeof l.id === "string" &&
+              typeof l.tokenHash === "string" &&
+              typeof l.sessionFile === "string" &&
+              typeof l.expiresAt === "number",
+          )
+          .map((l) => ({
+            ...l,
+            token: typeof l.token === "string" && l.token.length > 0 ? l.token : null,
+            admissions: normalizeAdmissions(l.admissions),
+          }));
       }
     } catch (err) {
       if (err?.code !== "ENOENT") logger.warn?.(`[piweb watch] 读取围观链接失败: ${err?.message || err}`);
@@ -168,6 +225,9 @@ export function createWatchShare({
   // 心跳：发送保活注释，并检查 token 是否到期；到期自动推 ended 并断开
   const heartbeat = setInterval(() => {
     const nowMs = now();
+    if (links.some((l) => isExpired(l, nowMs))) {
+      void purgeExpired().catch(() => {});
+    }
     for (const [linkId, set] of [...clientsByLink.entries()]) {
       const link = findLinkById(linkId);
       if (!link || isExpired(link, nowMs)) {
@@ -201,11 +261,13 @@ export function createWatchShare({
       const token = randomBytes(24).toString("base64url");
       const link = {
         id: randomUUID(),
+        token,
         tokenHash: hashToken(token).toString("hex"),
         sessionFile,
         label: String(label || "").slice(0, 80),
         createdAt: now(),
         expiresAt: now() + ttl * 1000,
+        admissions: [],
       };
       links = [link, ...links.filter((l) => !isExpired(l))].slice(0, 200);
       await persist();
@@ -213,23 +275,73 @@ export function createWatchShare({
     },
 
     listLinks() {
+      const nowMs = now();
       return links
-        .filter((l) => !isExpired(l))
+        .filter((l) => !isExpired(l, nowMs))
         .map((l) => ({
           id: l.id,
           sessionFile: l.sessionFile,
           createdAt: l.createdAt,
           expiresAt: l.expiresAt,
           viewers: clientsByLink.get(l.id)?.size ?? 0,
+          token: l.token ?? null,
         }));
     },
 
+    /** 原地轮换链接 token（保留 id、到期时间与列表位置，不新增条目），返回新 token。 */
+    async rotateLink(id) {
+      const link = findLinkById(id);
+      if (!link || isExpired(link)) return null;
+      const token = randomBytes(24).toString("base64url");
+      link.token = token;
+      link.tokenHash = hashToken(token).toString("hex");
+      await persist();
+      return { id: link.id, token, expiresAt: link.expiresAt };
+    },
+
     async revokeLink(id) {
+      const target = findLinkById(id);
+      const droppedAdmissions = target?.admissions?.length ?? 0;
       links = links.filter((l) => l.id !== id);
       await persist();
       endLinkClients(id, "revoked");
       for (const [token, s] of sessions) if (s.linkId === id) sessions.delete(token);
+      if (droppedAdmissions > 0) notifyAdmissionsChanged();
       return true;
+    },
+
+    /** 校验 token 是否对应有效分享链接（不发 cookie、不创建会话）。 */
+    resolveToken(token) {
+      return Boolean(findLinkByToken(token));
+    },
+
+    /**
+     * 为 Radius 免账号访客准入：把 admission id 绑定到 token 对应的有效链接。
+     * 返回 { linkId } 或 null（token 无效/已过期，或 admission 格式不合法/数量超限）。
+     */
+    async admit(token, admissionId) {
+      const link = findLinkByToken(token);
+      if (!link) return null;
+      if (typeof admissionId !== "string" || !ADMISSION_ID_RE.test(admissionId)) return null;
+      const current = link.admissions || (link.admissions = []);
+      if (current.includes(admissionId)) return { linkId: link.id, added: false };
+      if (current.length >= MAX_ADMISSIONS_PER_LINK) return null;
+      current.push(admissionId);
+      await persist();
+      notifyAdmissionsChanged();
+      return { linkId: link.id, added: true };
+    },
+
+    /** 某个 admission 是否仍被至少一个有效链接允许。 */
+    isAdmissionAllowed(admissionId) {
+      if (typeof admissionId !== "string" || !ADMISSION_ID_RE.test(admissionId)) return false;
+      const nowMs = now();
+      return links.some((l) => !isExpired(l, nowMs) && (l.admissions || []).includes(admissionId));
+    },
+
+    /** 需要上报给 Radius 的全部有效 admission（去重，上限 10000）。 */
+    listAdmissions() {
+      return collectAdmissions(true);
     },
 
     /** 用原 token 兑换 HttpOnly 会话 cookie；返回 { info, setCookie, link } 或 null。 */

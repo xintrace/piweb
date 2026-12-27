@@ -256,7 +256,7 @@ export function ContextPanel({ open, cwd, openRequest = null, onClose }: Context
   const viewerBase = viewerCwd ?? (cwd && diffPath?.startsWith("/") && !diffPath.startsWith(cwdPrefix) ? "/" : cwd);
 
   const parentDir = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
-  const changedFiles = status ? Object.entries(status.files) : [];
+  const changedFiles = status && status.files && typeof status.files === "object" ? Object.entries(status.files) : [];
   const currentDiffFile = diffPath ?? (changedFiles[0]?.[0] ?? null);
 
   return (

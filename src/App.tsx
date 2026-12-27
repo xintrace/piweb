@@ -23,6 +23,8 @@ import {
   rpcUiResponse,
   fetchOnboarding,
   fetchPiStatus,
+  fetchServerUiPrefs,
+  putServerDefaultCwd,
   isPiUnavailableError,
   branchSessionAt,
   uploadFile,
@@ -51,6 +53,7 @@ import { ConfirmHost } from "./components/ConfirmHost";
 import { Sidebar } from "./components/Sidebar";
 import { SideLoading } from "./components/SideLoading";
 import { SessionBranchMenu } from "./components/SessionBranchMenu";
+import { SessionShareMenu } from "./components/SessionShareMenu";
 import { SideTabSessions, type SideTabItem } from "./components/SideTabSessions";
 import { ThinkingMenu } from "./components/ThinkingMenu";
 import { entriesToMessages, summarizeArgs, toolDetails } from "./messages";
@@ -58,7 +61,9 @@ import { downloadBlob, downloadTextFile, safeExportName, sessionJson, sessionMar
 import { useT } from "./i18n";
 import {
   DRAFT_PREFIX,
+  attachPendingQueueImages,
   cleanStatusText,
+  collectQueueImages,
   desktopNotify,
   emptyStateText,
   ensureNotificationPermission,
@@ -69,12 +74,14 @@ import {
   queuedOutgoingIds,
   reconcileQueue,
   splitLeadingQuotes,
+  type QueueImage,
 } from "./appHelpers";
 import { replaceSessionRefsWithTokens } from "./sessionRefs";
 import { streamTurnStore } from "./streamStore";
 import { hasDocumentSelection, isInterruptKey, setInterruptKeys } from "./interruptKey";
 import { useStationPrefs } from "./hooks/useStationPrefs";
-import { SB_DEFAULT_WIDTH, loadInputDrafts, loadNewSessionDefaults, loadQueueMode, readParkedDraft, saveInputDrafts, saveNewSessionDefaults, saveQueueMode, writeParkedDraft, type QueueMode } from "./stationPrefs";
+import { useRemoteSnapshot } from "./hooks/useRemote";
+import { SB_DEFAULT_WIDTH, loadDefaultCwd, loadInputDrafts, loadNewSessionDefaults, loadQueueMode, readParkedDraft, saveInputDrafts, saveNewSessionDefaults, saveQueueMode, writeParkedDraft, type QueueMode } from "./stationPrefs";
 import type { Message, RawBlock, SessionDetail, SessionSummary, ToolPart } from "./types";
 import type { SettingsTab } from "./components/SettingsDialog";
 
@@ -136,6 +143,8 @@ function settingsPathFor(tab: SettingsTab): string {
 export function App() {
   const tr = useT();
   const { sessions, error, loaded: sessionsLoaded } = useSessions();
+  const { data: remoteSnapshot } = useRemoteSnapshot();
+  const remoteOn = Boolean(remoteSnapshot?.remote.on);
   const {
     sbWidth,
     setSbWidth,
@@ -372,6 +381,24 @@ export function App() {
   // 队列改写（清空后按新顺序重排）期间抑制旧的 queue_update / settled 事件覆盖本地状态
   const queueBusyRef = useRef(false);
   const queueMuteUntilRef = useRef(0);
+  // 本地刚发出的带图排队消息：pi 的 queue_update 只回文本，先用它把图片挂回对应队列条目
+  const queueImageHintsRef = useRef<{ sessionFile: string; text: string; images: AttachedImage[]; createdAt: number }[]>([]);
+  // 按会话缓存最近已知的排队列表（含本地保留的图片）：切换会话时先立即回显，再由服务端快照校准
+  const queueCacheRef = useRef<Map<string, QueueItem[]>>(new Map());
+  const restoreQueueImagesToComposer = (sessionId: string, images: QueueImage[]) => {
+    if (images.length === 0) return;
+    const restored: AttachedImage[] = images.map((img, idx) => {
+      const subtype = img.mimeType.split("/")[1] || "png";
+      return {
+        id: `qimg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${idx}`,
+        name: img.name || `image.${subtype}`,
+        dataUrl: img.dataUrl || `data:${img.mimeType};base64,${img.base64}`,
+        base64: img.base64,
+        mimeType: img.mimeType,
+      };
+    });
+    setImagesFor(sessionId, (prev) => [...prev, ...restored]);
+  };
   // 运行代次：send-now 中止旧 run 再发起新 run 时，避免旧 agent_settled 的延时清理误伤新 run
   const runEpochRef = useRef(0);
   const applyQueue = (next: QueueItem[]) => {
@@ -521,17 +548,47 @@ export function App() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!alive || !data) return;
+        const serverDefaultCwd = typeof data.defaultCwd === "string" ? data.defaultCwd : null;
         setServerInfo({
           sessionsRoot: typeof data.sessionsRoot === "string" ? data.sessionsRoot : null,
           homeDir: typeof data.homeDir === "string" ? data.homeDir : null,
-          defaultCwd: typeof data.defaultCwd === "string" ? data.defaultCwd : null,
+          defaultCwd: serverDefaultCwd,
         });
+        // 清理上一版误自动填入的服务端进程目录（非用户显式设置），恢复原来的目录选择行为
+        if (serverDefaultCwd && loadDefaultCwd() === serverDefaultCwd) {
+          applyStationPrefs({ defaultCwd: "" });
+        }
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, []);
+  }, [applyStationPrefs]);
+
+  // 默认目录跨设备共享：优先读取服务端持久化的默认目录（旧后端无此接口时保持本地 localStorage）
+  const serverPrefsSyncedRef = useRef(false);
+  useEffect(() => {
+    if (serverPrefsSyncedRef.current) return;
+    serverPrefsSyncedRef.current = true;
+    let alive = true;
+    void fetchServerUiPrefs().then((prefs) => {
+      if (!alive || !prefs) return;
+      if (prefs.customDefaultCwd) {
+        if (prefs.customDefaultCwd !== loadDefaultCwd()) {
+          applyStationPrefs({ defaultCwd: prefs.customDefaultCwd });
+        }
+      } else {
+        // 服务端尚未显式保存默认目录：仅把用户本机已配置的默认目录同步上去，不自动改写本地设置
+        const local = loadDefaultCwd();
+        if (local && local !== prefs.defaultCwd) {
+          void putServerDefaultCwd(local);
+        }
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [applyStationPrefs]);
 
   // 启动后探测 pi CLI；未安装时展示顶部引导
   useEffect(() => {
@@ -606,13 +663,19 @@ export function App() {
     setRpcError(e instanceof Error ? e.message : String(e));
   }
 
-  // 首次拿到会话列表后默认选中最近的一条，避免进来是空屏
+  // 首次拿到会话列表后默认选中最近的一条；手机端配置了默认新会话目录时，直接落在默认目录的新会话草稿
   useEffect(() => {
-    if (pickedOnce.current || activeId || sessions.length === 0) return;
+    if (pickedOnce.current || activeId || !sessionsLoaded) return;
+    if (isMobile && defaultCwd && !settingsOpen) {
+      pickedOnce.current = true;
+      newSession(defaultCwd);
+      return;
+    }
     pickedOnce.current = true;
+    if (sessions.length === 0) return;
     setActiveId(sessions[0]!.id);
     restoreLive(sessions[0]!);
-  }, [sessions, activeId]);
+  }, [sessions, activeId, sessionsLoaded, isMobile, defaultCwd, settingsOpen]);
 
   // 尚无新会话默认值缓存时（首次打开或清过本地存储），先用当前会话已知的模型/思考强度占位，
   // 新会话真正的默认值会在后台 rpcState 校准后覆盖缓存
@@ -911,6 +974,15 @@ export function App() {
         setTimeout(() => void finalizeDraft(hostKey, draftCwd), delay);
       }
     }
+    // 非当前会话的 queue_update 也要记录到会话缓存，切回时排队列表才是最新的
+    if (rec.type === "queue_update") {
+      const sf = (typeof rec._sessionFile === "string" && rec._sessionFile) || (typeof rec._key === "string" ? rec._key : "");
+      if (sf) {
+        const steering = Array.isArray(rec.steering) ? (rec.steering as string[]) : [];
+        const followUp = Array.isArray(rec.followUp) ? (rec.followUp as string[]) : [];
+        queueCacheRef.current.set(sf, reconcileQueue(queueCacheRef.current.get(sf) ?? [], steering, followUp));
+      }
+    }
     if (!cur) return;
     // 事件可能来自真实 sessionFile，也可能来自新建会话的 host key
     const curHostKey = hostKeyByDraftIdRef.current.get(cur.id);
@@ -1025,8 +1097,23 @@ export function App() {
       if (queueBusyRef.current || Date.now() < queueMuteUntilRef.current) return;
       const steering = Array.isArray(rec.steering) ? (rec.steering as string[]) : [];
       const followUp = Array.isArray(rec.followUp) ? (rec.followUp as string[]) : [];
-      const next = reconcileQueue(queueRef.current, steering, followUp);
+      let next = reconcileQueue(queueRef.current, steering, followUp);
+      // 为服务端只回文本的排队项补回本地暂存的图片，并清掉已消费或已过期的 hint
+      const now = Date.now();
+      const curHints = queueImageHintsRef.current.filter(
+        (h) => h.sessionFile === cur.file || (!!curHostKey && h.sessionFile === curHostKey),
+      );
+      if (curHints.length > 0) {
+        const merged = attachPendingQueueImages(next, curHints);
+        next = merged.items;
+        const remainSet = new Set(merged.remaining);
+        queueImageHintsRef.current = queueImageHintsRef.current.filter(
+          (h) => !curHints.includes(h) || (remainSet.has(h) && now - h.createdAt < 15000),
+        );
+      }
       if (next !== queueRef.current) applyQueue(next);
+      queueCacheRef.current.set(cur.file, next);
+      if (curHostKey) queueCacheRef.current.set(curHostKey, next);
       // 远端队列开始管理这条消息后，消息流不再保留它的乐观副本，避免「已发送」与排队卡片同时出现
       if (next.length > 0) {
         const curNow = activeRef.current;
@@ -1216,9 +1303,21 @@ export function App() {
   // 切回一个正在运行的会话时恢复运行态（显示中断按钮与运行提示）
   function restoreLive(s: SessionSummary) {
     if (!s.cwd || !s.file) return;
+    // 先用本地缓存立即回显，避免等接口往返期间排队卡片闪空
+    const cachedNow = queueCacheRef.current.get(s.file);
+    if (cachedNow && cachedNow.length > 0) applyQueue(cachedNow);
     void rpcLive(s.file)
       .then((lv) => {
         if (activeRef.current?.file !== s.file) return;
+        if (lv.queue) {
+          const cached = queueCacheRef.current.get(s.file) ?? [];
+          let restored = reconcileQueue(cached, lv.queue.steering, lv.queue.followUp);
+          const hints = queueImageHintsRef.current.filter((h) => h.sessionFile === s.file || h.sessionFile === lv.key);
+          if (hints.length > 0) restored = attachPendingQueueImages(restored, hints).items;
+          queueCacheRef.current.set(s.file, restored);
+          if (lv.key) queueCacheRef.current.set(lv.key, restored);
+          applyQueue(restored);
+        }
         if (lv.running) setStreaming(true);
         if (lv.model) setStateModel(lv.model);
         if (lv.thinkingLevel) setThinkingLevel(lv.thinkingLevel);
@@ -1589,7 +1688,7 @@ export function App() {
 
   /** 空会话引导里的「新建会话」：本地无可用目录时回退到服务端进程工作目录 */
   async function handleEmptyNewSession() {
-    const localCwd = defaultCwd || current?.cwd || null;
+    const localCwd = defaultCwd || current?.cwd || serverInfo.defaultCwd || null;
     if (localCwd) {
       newSession(localCwd);
       if (isMobile) setSbOpen(false);
@@ -1611,9 +1710,28 @@ export function App() {
     }
   }
 
+  function handleApplyStation(patch: Parameters<typeof applyStationPrefs>[0]) {
+    applyStationPrefs(patch);
+    if (patch.defaultCwd !== undefined) {
+      // 同步到服务端实现手机/电脑共享；旧后端不支持时静默忽略（本地已生效）
+      void putServerDefaultCwd(patch.defaultCwd.trim());
+    }
+  }
+
   function newSession(cwd?: string | null) {
-    const target = cwd || current?.cwd || defaultCwd || sessions[0]?.cwd || null;
-    if (!target) return;
+    // 显式指定目录 > 用户配置的默认目录 > 当前会话目录 > 最近会话目录 > 服务端兜底目录
+    const target = cwd || defaultCwd || current?.cwd || sessions[0]?.cwd || serverInfo.defaultCwd || null;
+    if (!target) {
+      // 本地与服务端信息都还没就绪时，补一次健康检查拿服务端默认目录
+      void fetch("/api/health", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const fallback = typeof data?.defaultCwd === "string" ? data.defaultCwd : "";
+          if (fallback) newSession(fallback);
+        })
+        .catch(() => {});
+      return;
+    }
     // 先清理从未发送过消息的旧草稿，避免空 host 堆积
     const stale = draftsRef.current.filter((d) => !promptedDraftIdsRef.current.has(d.id) && !runningFilesRef.current.has(d.file));
     for (const d of stale) {
@@ -2164,10 +2282,14 @@ export function App() {
     if (!busy) return [];
     let queuedTexts: string[] = [];
     try {
+      const priorLocal = queueRef.current;
       const data = await rpcClearQueue(cur.cwd, cur.file);
       queuedTexts = [...data.steering, ...data.followUp];
       applyQueue([]);
-      if (queuedTexts.length > 0) dropOutgoingForTexts(cur.id, queuedTexts);
+      if (queuedTexts.length > 0) {
+        dropOutgoingForTexts(cur.id, queuedTexts);
+        restoreQueueImagesToComposer(cur.id, collectQueueImages(priorLocal, queuedTexts));
+      }
     } catch {
       // 清空队列失败不阻断中断
     }
@@ -2511,7 +2633,7 @@ export function App() {
     // 模型长时间流式输出时会一直排队，这里改为先中断再把其余排队消息放回队列
     const steerInterrupt = !editResent && streaming && queueMode === "steer";
     let steerInterrupted = false;
-    let priorQueue: { text: string; kind: "steer" | "followUp" }[] = [];
+    let priorQueue: { text: string; kind: "steer" | "followUp"; images?: QueueImage[] }[] = [];
     setPinSignal((v) => v + 1);
     setInput("", cur.id);
     setImagesFor(cur.id, []);
@@ -2572,14 +2694,33 @@ export function App() {
       if (st.thinkingLevel) setThinkingLevel(String(st.thinkingLevel));
       await ensureHostOnFile(cwdToUse, targetFile, cur.file.endsWith(".jsonl") ? cur.file : targetFile);
 
+      // 非引导打断的带图消息会进入排队：先登记图片 hint，供先到的 queue_update 认领
+      const willQueue = streaming && !editResent && !steerInterrupt;
+      const queueHint = willQueue && curImages.length > 0 ? { sessionFile: targetFile, text: promptText, images: curImages, createdAt: Date.now() } : null;
+      if (queueHint) queueImageHintsRef.current.push(queueHint);
+
       if (steerInterrupt) {
         steerInterrupted = true;
         queueBusyRef.current = true;
         try {
+          const priorLocal = queueRef.current;
           const data = await rpcClearQueue(cwdToUse, targetFile);
+          const usedPrior = new Set<number>();
+          const pickImages = (text: string) => {
+            const idx = priorLocal.findIndex((it, i) => !usedPrior.has(i) && it.text === text);
+            if (idx < 0) return undefined;
+            usedPrior.add(idx);
+            return priorLocal[idx]!.images;
+          };
           priorQueue = [
-            ...data.steering.map((text) => ({ text, kind: "steer" as const })),
-            ...data.followUp.map((text) => ({ text, kind: "followUp" as const })),
+            ...data.steering.map((text) => {
+              const images = pickImages(text);
+              return images ? { text, kind: "steer" as const, images } : { text, kind: "steer" as const };
+            }),
+            ...data.followUp.map((text) => {
+              const images = pickImages(text);
+              return images ? { text, kind: "followUp" as const, images } : { text, kind: "followUp" as const };
+            }),
           ];
         } catch {
           // 清空旧队列失败不阻断打断
@@ -2612,6 +2753,7 @@ export function App() {
       });
       setPendingSend(false);
       if (res.success === false) {
+        if (queueHint) queueImageHintsRef.current = queueImageHintsRef.current.filter((h) => h !== queueHint);
         removeOutgoing(outgoingId);
         setRpcError(String(res.error ?? tr("提示被拒绝")));
         setEditCut(null);
@@ -2623,6 +2765,7 @@ export function App() {
         }
         if (priorQueue.length > 0) {
           const restoreTexts = priorQueue.map((item) => item.text);
+          restoreQueueImagesToComposer(cur.id, priorQueue.flatMap((item) => item.images ?? []));
           setInput((prev) => (prev.trim() ? `${prev}\n${restoreTexts.join("\n")}` : restoreTexts.join("\n")), cur.id);
         }
       } else {
@@ -2632,8 +2775,9 @@ export function App() {
           const requeuedSteering: string[] = [];
           const requeuedFollowUp: string[] = [];
           for (const item of priorQueue) {
-            const queued = await rpcQueueMessage(cwdToUse, targetFile, item.text, item.kind).catch(() => null);
+            const queued = await rpcQueueMessage(cwdToUse, targetFile, item.text, item.kind, item.images).catch(() => null);
             if (!queued || queued.success === false) {
+              restoreQueueImagesToComposer(cur.id, item.images ?? []);
               setInput((prev) => (prev.trim() ? `${prev}\n${item.text}` : item.text), cur.id);
             } else if (item.kind === "steer") {
               requeuedSteering.push(item.text);
@@ -2650,8 +2794,15 @@ export function App() {
         } else if ((res.data as { disposition?: string } | undefined)?.disposition === "queued") {
           // prompt 被 pi 作为 steer/followUp 排队接收时，queue_update 可能先于响应到达；
           // 响应后若本地队列已包含这条消息，立刻撤下乐观副本，只由排队卡片展示
+          if (curImages.length > 0) {
+            const merged = attachPendingQueueImages(queueRef.current, [{ text: promptText, images: curImages }]);
+            if (merged.items !== queueRef.current) applyQueue(merged.items);
+          }
           const queuedIds = queuedOutgoingIds([optimistic], queueRef.current);
           if (queuedIds.size > 0) setOutgoing((prev) => prev.filter((o) => !queuedIds.has(o.id)));
+        } else if (queueHint) {
+          // 未进入队列（直接开始执行）：提示图已随本轮发出，无需再保留排队图片 hint
+          queueImageHintsRef.current = queueImageHintsRef.current.filter((h) => h !== queueHint);
         }
       }
       appendQueuedToInput(cur.id, editQueuedTexts);
@@ -2671,6 +2822,7 @@ export function App() {
       appendQueuedToInput(cur.id, editQueuedTexts);
       if (priorQueue.length > 0) {
         const restoreTexts = priorQueue.map((item) => item.text);
+        restoreQueueImagesToComposer(cur.id, priorQueue.flatMap((item) => item.images ?? []));
         setInput((prev) => (prev.trim() ? `${prev}\n${restoreTexts.join("\n")}` : restoreTexts.join("\n")), cur.id);
       }
     }
@@ -2706,9 +2858,12 @@ export function App() {
     try {
       // 先清空远端队列并把文本收回输入框，避免 abort 后残留队列消息被继续投递却无响应
       let queuedTexts: string[] = [];
+      let queuedImages: QueueImage[] = [];
+      const priorLocal = queueRef.current;
       try {
         const data = await rpcClearQueue(cur.cwd, cur.file);
         queuedTexts = [...data.steering, ...data.followUp];
+        queuedImages = collectQueueImages(priorLocal, queuedTexts);
       } catch {
         // 清空队列失败不阻断中断
       }
@@ -2724,6 +2879,7 @@ export function App() {
       applyQueue([]);
       if (queuedTexts.length > 0) {
         dropOutgoingForTexts(cur.id, queuedTexts);
+        restoreQueueImagesToComposer(cur.id, queuedImages);
         setInput((prev) => (prev.trim() ? `${prev}\n${queuedTexts.join("\n")}` : queuedTexts.join("\n")), cur.id);
         if (activeRef.current?.id === cur.id) {
           setFocusTick((v) => v + 1);
@@ -2740,11 +2896,13 @@ export function App() {
     const cur = activeRef.current;
     if (!cur?.cwd) return;
     try {
+      const priorLocal = queueRef.current;
       const data = await rpcClearQueue(cur.cwd, cur.file);
       const texts = [...data.steering, ...data.followUp];
       applyQueue([]);
       if (texts.length > 0) {
         dropOutgoingForTexts(cur.id, texts);
+        restoreQueueImagesToComposer(cur.id, collectQueueImages(priorLocal, texts));
         setInput((prev) => (prev.trim() ? `${prev}\n${texts.join("\n")}` : texts.join("\n")), cur.id);
       }
     } catch (e) {
@@ -2778,7 +2936,7 @@ export function App() {
       await rpcClearQueue(cur.cwd ?? "", file);
       cleared = true;
       for (const item of next) {
-        const rec = await rpcQueueMessage(cur.cwd ?? "", file, item.text, item.kind);
+        const rec = await rpcQueueMessage(cur.cwd ?? "", file, item.text, item.kind, item.images);
         if (rec.success === false) throw new Error(String(rec.error ?? tr("重新排队失败")));
         requeued.push(item);
       }
@@ -2796,12 +2954,14 @@ export function App() {
     const keptIds = new Set(requeued.map((item) => item.id));
     const lostIds = new Set(next.filter((item) => !keptIds.has(item.id)).map((item) => item.id));
     const droppedItems = old.filter((item) => !keptIds.has(item.id));
+    queueCacheRef.current.set(cur.file, requeued);
     if (isCurrent()) applyQueue(requeued);
     if (droppedItems.length > 0) dropOutgoingForTexts(cur.id, droppedItems.map((item) => item.text));
     const restoreSet = new Set(restoreIds);
     const restoreItems = droppedItems.filter((item) => restoreSet.has(item.id) || lostIds.has(item.id));
     if (restoreItems.length > 0) {
       const restoreTexts = restoreItems.map((item) => item.text);
+      restoreQueueImagesToComposer(cur.id, restoreItems.flatMap((item) => item.images ?? []));
       setInput((prev) => (prev.trim() ? `${prev}\n${restoreTexts.join("\n")}` : restoreTexts.join("\n")), cur.id);
       if (isCurrent()) {
         setFocusTick((v) => v + 1);
@@ -2877,18 +3037,20 @@ export function App() {
         applyQueue([]);
         streamTurnStore.reset(cur.file, { running: true, startedAt: Date.now() });
       }
-      const res = await rpcPrompt(cur.cwd, file, target.text);
+      const res = await rpcPrompt(cur.cwd, file, target.text, target.images);
       if (res.success === false) throw new Error(String(res.error ?? tr("发送失败")));
       sent = true;
       if (isCurrent()) {
         setStreaming(true);
         // 排队期间这条消息已被 queue_update 接管、从乐观列表移除；
         // 立即发送后补一条乐观副本，让它在落盘前就出现在消息流里，而不是凭空消失
-        const sameText = persistedUserTextsRef.current.filter((x) => x === target.text).length;
+        const imgCount = target.images?.length ?? 0;
+        const displayNow = [target.text, imgCount > 0 ? `[图片×${imgCount}]` : ""].filter(Boolean).join("\n");
+        const sameText = persistedUserTextsRef.current.filter((x) => x === displayNow).length;
         const optimisticNow: OutgoingMessage = {
           id: `out-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           sessionId: cur.id,
-          text: target.text,
+          text: displayNow,
           base: sameText,
           ord: 0,
           status: "sent",
@@ -2899,7 +3061,7 @@ export function App() {
         scheduleReload(0);
       }
       for (const item of rest) {
-        const rec = await rpcQueueMessage(cur.cwd, file, item.text, item.kind);
+        const rec = await rpcQueueMessage(cur.cwd, file, item.text, item.kind, item.images);
         if (rec.success === false) throw new Error(String(rec.error ?? tr("重新排队失败")));
         requeued.push(item);
       }
@@ -2918,11 +3080,13 @@ export function App() {
     }
     const keptIds = new Set(requeued.map((item) => item.id));
     const droppedItems = old.filter((item) => !keptIds.has(item.id) && !(sent && item.id === target.id));
+    queueCacheRef.current.set(cur.file, requeued);
     if (isCurrent()) applyQueue(requeued);
     if (droppedItems.length > 0) dropOutgoingForTexts(cur.id, droppedItems.map((item) => item.text));
     if (failure || !sent) {
       const restoreTexts = droppedItems.map((item) => item.text);
       if (restoreTexts.length > 0) {
+        restoreQueueImagesToComposer(cur.id, droppedItems.flatMap((item) => item.images ?? []));
         setInput((prev) => (prev.trim() ? `${prev}\n${restoreTexts.join("\n")}` : restoreTexts.join("\n")), cur.id);
         if (isCurrent()) {
           setFocusTick((v) => v + 1);
@@ -3049,7 +3213,11 @@ export function App() {
   const displayedEntries = viewedBranch ? viewedBranch.entries : (detail?.entries ?? []);
   const activeJumpTarget = jumpTarget?.entryId && current && jumpTarget.file === current.file && displayedEntries.some((e) => e.id === jumpTarget.entryId) ? { entryId: jumpTarget.entryId, tick: jumpTarget.tick } : null;
   // 每轮修改的文件在 ChatThread 内按轮次计算，此处不再全局汇总
-  const knownCwds = Array.from(new Set(sessions.map((s) => s.cwd).filter((c): c is string => Boolean(c))));
+  const knownCwds = Array.from(
+    new Set(
+      [...sessions.map((s) => s.cwd), defaultCwd].filter((c): c is string => Boolean(c)),
+    ),
+  );
   const sidebarSessions = [...drafts, ...optimisticSessions.filter((s) => !sessions.some((x) => x.id === s.id)), ...sessions]
     .filter((s) => !deletedIds.has(s.id))
     .map((s) => (s.id in archivedOverrides ? { ...s, archived: archivedOverrides[s.id] } : s));
@@ -3072,6 +3240,7 @@ export function App() {
       >
         <div className="sidebar-slot-inner">
           <Sidebar
+            defaultProjectCwd={defaultCwd}
             sessions={sidebarSessions}
             sessionIdAliases={sessionIdAliases}
             bumpSession={chatBump}
@@ -3235,6 +3404,15 @@ export function App() {
             >
               <WandSparklesIcon size={14} />
             </button>
+          )}
+          {remoteOn && !renaming && !onDraft && !draftPending && current?.cwd && current.file.endsWith(".jsonl") && (
+            <SessionShareMenu
+              sessionFile={current.file}
+              sessionKey={current.file}
+              remoteOrigin={remoteSnapshot?.remote.origin ?? null}
+              onNotify={notify}
+              onOpenSettings={() => openSettings("remote")}
+            />
           )}
           <button
             type="button"
@@ -3406,7 +3584,7 @@ export function App() {
               )}
               {current && onDraft && current.cwd ? (
                 <div className="draft-picker-bar">
-                  {!current.file.endsWith(".jsonl") && <DirPicker cwd={current.cwd} options={knownCwds} savedDirs={savedDirs} onSelect={changeDraftCwd} onSaveDir={saveDir} onRemoveSavedDir={removeSavedDir} />}
+                  {!current.file.endsWith(".jsonl") && <DirPicker cwd={current.cwd} defaultDir={defaultCwd} options={knownCwds} savedDirs={savedDirs} onSelect={changeDraftCwd} onSaveDir={saveDir} onRemoveSavedDir={removeSavedDir} />}
                   <BranchPicker
                     cwd={current.cwd}
                     branch={current.branch ?? ""}
@@ -3552,7 +3730,7 @@ export function App() {
             initialTab={settingsTab ?? undefined}
             page={isMobile}
             onTabChange={handleSettingsTabChange}
-            onApplyStation={applyStationPrefs}
+            onApplyStation={handleApplyStation}
             onClose={closeSettings}
           />
         </Suspense>

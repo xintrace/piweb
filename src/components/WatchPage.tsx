@@ -12,7 +12,7 @@ interface LiveState {
 }
 
 function tokenFromPath(): string {
-  const m = window.location.pathname.match(/^\/watch\/([A-Za-z0-9_-]+)\/?$/);
+  const m = window.location.pathname.match(/^\/(?:watch|_piweb\/invite)\/([A-Za-z0-9_-]+)\/?$/);
   return m ? m[1] : "";
 }
 
@@ -145,6 +145,7 @@ export function WatchPage() {
     if (phase !== "ready" || !ticket) return;
     let es: EventSource | null = null;
     let stopped = false;
+    let recheckTimer = 0;
     const open = () => {
       if (stopped) return;
       es?.close();
@@ -170,15 +171,23 @@ export function WatchPage() {
         }
       });
       es.onerror = () => {
-        // 若服务端重启导致 cookie 会话失效（401），EventSource 会反复重试；通过周期性 loadOnce 重建会话
+        if (stopped || recheckTimer) return;
+        // 断线后尽快核对一次会话：已撤销/过期（401）会立即切到 ended 页，不必等 15 秒轮询；
+        // 若只是服务端重启，loadOnce 会重新兑换并更新 ticket 触发本 effect 重连
+        recheckTimer = window.setTimeout(() => {
+          recheckTimer = 0;
+          if (stopped) return;
+          void loadOnce(false);
+        }, 300);
       };
     };
     open();
     return () => {
       stopped = true;
+      if (recheckTimer) window.clearTimeout(recheckTimer);
       es?.close();
     };
-  }, [phase, ticket]);
+  }, [phase, ticket, loadOnce]);
 
   // 吸底滚动：用户上翻阅读时不强拉，回到底部附近恢复吸底
   useEffect(() => {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer as createNetServer } from "node:net";
@@ -11,7 +11,7 @@ import { createWatchShare } from "../server/watch-share.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test("watch-share manager: token 只存哈希、可重载持久化、过期与撤销生效、SSE 按会话过滤", async (t) => {
+test("watch-share manager: token 可重载持久化与原地轮换、过期与撤销生效、SSE 按会话过滤", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "piweb-watch-unit-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   let clock = 1_000_000;
@@ -27,10 +27,14 @@ test("watch-share manager: token 只存哈希、可重载持久化、过期与�
   const a = await mgr.createLink({ sessionFile: sessionA, ttlSeconds: 60, label: "A 会话" });
   assert.ok(a.token.length >= 30);
 
-  // 磁盘上只有哈希没有明文 token
-  const onDisk = await readFile(join(dir, "piweb-watch-links.json"), "utf8");
-  assert.ok(!onDisk.includes(a.token), "明文 token 绝不能写入磁盘");
+  // 文件为 0600 权限并保存 tokenHash 与供机主复制的 token；列表可直接拿到 token
+  const storePath = join(dir, "piweb-watch-links.json");
+  const st = await stat(storePath);
+  assert.equal(st.mode & 0o777, 0o600, "围观链接文件权限应为 0600");
+  const onDisk = await readFile(storePath, "utf8");
   assert.ok(onDisk.includes("tokenHash"));
+  assert.equal(mgr.listLinks().find((l) => l.id === a.id)?.token, a.token);
+
 
   const wrong = await mgr.redeem(a.token + "x", false);
   assert.equal(wrong, null);
@@ -43,6 +47,21 @@ test("watch-share manager: token 只存哈希、可重载持久化、过期与�
   await mgr2.init();
   t.after(() => mgr2.dispose());
   assert.ok(await mgr2.redeem(a.token, false), "重启后原 token 仍可兑换");
+  assert.equal(mgr2.listLinks().find((l) => l.id === a.id)?.token, a.token, "重启后列表仍能复制原链接");
+
+  // 原地轮换 token：不新增条目、id 与到期时间不变、旧 token 失效新 token 可用
+  const beforeRotateCount = mgr2.listLinks().length;
+  const targetBefore = mgr2.listLinks().find((l) => l.id === a.id);
+  const rotated = await mgr2.rotateLink(a.id);
+  assert.ok(rotated && rotated.token && rotated.token !== a.token);
+  assert.equal(mgr2.listLinks().length, beforeRotateCount, "轮换不能新增列表条目");
+  const targetAfter = mgr2.listLinks().find((l) => l.id === a.id);
+  assert.equal(targetAfter.id, targetBefore.id);
+  assert.equal(targetAfter.expiresAt, targetBefore.expiresAt);
+  assert.equal(targetAfter.token, rotated.token);
+  assert.equal(await mgr2.redeem(a.token, false), null, "轮换后旧 token 不能再次兑换");
+  assert.ok(await mgr2.redeem(rotated.token, false), "轮换后新 token 可正常兑换");
+  assert.equal(await mgr2.rotateLink("no-such-id"), null);
 
   // cookie 沙箱识别与 session 绑定
   const cookieHeader = good.setCookie.split(";")[0];
@@ -87,6 +106,73 @@ test("watch-share manager: token 只存哈希、可重载持久化、过期与�
   const c = await mgr.createLink({ sessionFile: sessionA, ttlSeconds: 60 });
   clock += 61_000;
   assert.equal(await mgr.redeem(c.token, false), null);
+});
+
+test("watch-share admissions: 免账号访客准入绑定链接、持久化、撤销与过期失效并通知变化", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "piweb-watch-adm-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let clock = 2_000_000;
+  const buildInfo = async (link) => ({ title: link.label || "A", expiresAt: link.expiresAt, entries: [] });
+  const fetchLive = () => ({ running: false, live: null });
+  let changes = 0;
+  const mgr = createWatchShare({
+    agentDir: dir, buildInfo, fetchLive,
+    onAdmissionsChanged: () => { changes += 1; },
+    now: () => clock,
+    logger: { warn: () => {} },
+  });
+  await mgr.init();
+  t.after(() => mgr.dispose());
+
+  const a = await mgr.createLink({ sessionFile: "/tmp/sessions/A.jsonl", ttlSeconds: 3600 });
+  assert.equal(mgr.resolveToken(a.token), true);
+  assert.equal(mgr.resolveToken("not-a-token"), false);
+  assert.deepEqual(mgr.listAdmissions(), []);
+  assert.equal(mgr.isAdmissionAllowed("adm-1"), false);
+
+  const admitted = await mgr.admit(a.token, "adm-1");
+  assert.deepEqual(admitted, { linkId: a.id, added: true });
+  assert.equal(mgr.isAdmissionAllowed("adm-1"), true);
+  assert.deepEqual(mgr.listAdmissions(), ["adm-1"]);
+  assert.equal(changes, 1);
+  // 幂等：同一 admission 再次准入不重复计数
+  const again = await mgr.admit(a.token, "adm-1");
+  assert.equal(again.added, false);
+  assert.equal(changes, 1);
+  // 无效 token / 非法 admission id 不能准入
+  assert.equal(await mgr.admit("wrong", "adm-2"), null);
+  assert.equal(await mgr.admit(a.token, "bad id\r\nheader: x"), null);
+  assert.equal(await mgr.admit(a.token, "x".repeat(200)), null);
+
+  // 跨境链接：admission 记到各自链接名下，列表去重
+  const b = await mgr.createLink({ sessionFile: "/tmp/sessions/B.jsonl", ttlSeconds: 60 });
+  await mgr.admit(b.token, "adm-1");
+  assert.deepEqual(mgr.listAdmissions(), ["adm-1"]);
+
+  // 重启后 admission 与 token 都从磁盘恢复
+  const mgr2 = createWatchShare({ agentDir: dir, buildInfo, fetchLive, now: () => clock, logger: { warn: () => {} } });
+  await mgr2.init();
+  t.after(() => mgr2.dispose());
+  assert.equal(mgr2.isAdmissionAllowed("adm-1"), true);
+  assert.equal(mgr2.resolveToken(a.token), true);
+
+  // 撤销 b 后 a 仍持有 adm-1；撤销 a 后失效并触发通知
+  const before = changes;
+  await mgr.revokeLink(b.id);
+  assert.equal(mgr.isAdmissionAllowed("adm-1"), true);
+  await mgr.revokeLink(a.id);
+  assert.equal(mgr.isAdmissionAllowed("adm-1"), false);
+  assert.deepEqual(mgr.listAdmissions(), []);
+  assert.ok(changes > before, "撤销带 admission 的链接应通知名单变化");
+
+  // 过期后 admission 立即不再被允许
+  const c = await mgr.createLink({ sessionFile: "/tmp/sessions/C.jsonl", ttlSeconds: 60 });
+  await mgr.admit(c.token, "adm-3");
+  assert.equal(mgr.isAdmissionAllowed("adm-3"), true);
+  clock += 61_000;
+  assert.equal(mgr.isAdmissionAllowed("adm-3"), false);
+  assert.deepEqual(mgr.listAdmissions(), []);
+  assert.equal(mgr.resolveToken(c.token), false);
 });
 
 test("watch 集成（独立 piweb 子进程）：redeem 种 cookie、围观请求硬沙箱 403、静态页可访问、撤销立即生效", async (t) => {
@@ -145,6 +231,13 @@ test("watch 集成（独立 piweb 子进程）：redeem 种 cookie、围观请�
   const pageRes = await fetch(`${base}${created.urlPath}`);
   assert.equal(pageRes.status, 200);
   assert.ok((await pageRes.text()).includes("<div id=\"root\">"));
+
+  // 免账号邀请路径：本地（owner）访问直接 302 到普通围观页，不泄露 x-radius-admit
+  const inviteRes = await fetch(`${base}/_piweb/invite/${created.token}`, { redirect: "manual" });
+  assert.equal(inviteRes.status, 302);
+  assert.equal(inviteRes.headers.get("location"), `/watch/${created.token}`);
+  const inviteEmpty = await fetch(`${base}/_piweb/invite/`);
+  assert.equal(inviteEmpty.status, 200);
 
   // 未 redeem 之前直接访问围观数据接口返回 401
   const unauthInfo = await fetch(`${base}/api/watch/info`);

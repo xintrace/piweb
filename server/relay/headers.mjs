@@ -19,6 +19,7 @@ const DROPPED = new Set([
   "sec-websocket-extensions",
   "sec-websocket-protocol",
   "x-radius-shell-origin",
+  "x-radius-admit",
 ]);
 
 export const RELAY_SECRET_HEADER = "x-piweb-relay-secret";
@@ -69,7 +70,7 @@ export function buildLoopbackHeaders(headHeaders, { port, publicOrigin, secret, 
       if (allowed) headers.push(["cookie", allowed]);
       continue;
     }
-    if (DROPPED.has(name) || name.startsWith("x-forwarded-") || name.startsWith(RELAY_HEADER_PREFIX)) continue;
+    if (DROPPED.has(name) || name.startsWith("x-radius-") || name.startsWith("x-forwarded-") || name.startsWith(RELAY_HEADER_PREFIX)) continue;
     if (websocket && name.startsWith("sec-websocket-")) continue;
     headers.push([name, value]);
   }
@@ -96,6 +97,8 @@ export function relayMarkFromHeaders(reqHeaders, secret) {
   const kind = String(reqHeaders[RELAY_PRINCIPAL_HEADER] ?? "");
   const subject = reqHeaders[RELAY_SUBJECT_HEADER] ? String(reqHeaders[RELAY_SUBJECT_HEADER]) : null;
   if (kind === "owner") return { kind: "owner", subject: null };
-  if ((kind === "user" || kind === "guest") && subject) return { kind, subject };
+  if ((kind === "user" || kind === "guest" || kind === "joining" || kind === "joiningUser") && subject) {
+    return { kind, subject };
+  }
   return null;
 }

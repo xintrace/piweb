@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -124,7 +124,29 @@ test("headers: loopback 请求头剥掉伪造与敏感头并重写 Host/Origin",
   // 伪造 secret 不被认可
   const fakeHeaders = { [RELAY_SECRET_HEADER]: "wrong", [RELAY_PRINCIPAL_HEADER]: "owner" };
   assert.equal(relayMarkFromHeaders(fakeHeaders, "real-secret"), null);
-  assert.deepEqual(relayMarkFromHeaders(pairHeaders, "real-secret"), { kind: "user", subject: "usr_friend" });
+
+  // 免账号邀请（joining / joiningUser / guest）principal 标记与 x-radius-admit 请求头剥离
+  const joiningHeaders = buildLoopbackHeaders(
+    [["x-radius-admit", "forged-admission"], ["x-radius-join-url", "https://evil.test/j/x"]],
+    { port: 30142, publicOrigin: "https://abc.rdtun.com", secret: "s3", principalKind: "joining", subject: "adm_abc-123" },
+  );
+  const joiningMap = new Map(joiningHeaders);
+  assert.equal(joiningMap.get("x-radius-admit"), undefined, "客户端伪造的 x-radius-admit 必须剥离");
+  assert.equal(joiningMap.get("x-radius-join-url"), undefined);
+  assert.deepEqual(
+    relayMarkFromHeaders(Object.fromEntries(joiningHeaders), "s3"),
+    { kind: "joining", subject: "adm_abc-123" },
+  );
+  const joiningUserHeaders = buildLoopbackHeaders([], { port: 30142, publicOrigin: "https://abc.rdtun.com", secret: "s3", principalKind: "joiningUser", subject: "usr_join" });
+  assert.deepEqual(
+    relayMarkFromHeaders(Object.fromEntries(joiningUserHeaders), "s3"),
+    { kind: "joiningUser", subject: "usr_join" },
+  );
+  const guestHeaders = buildLoopbackHeaders([], { port: 30142, publicOrigin: "https://abc.rdtun.com", secret: "s3", principalKind: "guest", subject: "adm_abc-123" });
+  assert.deepEqual(
+    relayMarkFromHeaders(Object.fromEntries(guestHeaders), "s3"),
+    { kind: "guest", subject: "adm_abc-123" },
+  );
 });
 
 test("host-link: 心跳阈值与 upgrade 地址头解析", () => {
@@ -461,4 +483,139 @@ test("manager: 完整登录、持久化权限、分享增删、设备列表与 /
   assert.equal(manager.getSnapshot().signedIn, false);
   const persistedAfterLogout = JSON.parse(await readFile(storePath, "utf8"));
   assert.equal(persistedAfterLogout.credential, null);
+});
+
+
+test("remote 隧道 401 自愈：refresh 有效时刷新后重连上线", async (t) => {
+  const prevGateway = process.env.PIWEB_RADIUS_GATEWAY;
+  const dir = await mkdtemp(join(tmpdir(), "piweb-auth-rec-"));
+  let upgradeAttempts = 0;
+  const wss = new WebSocketServer({ noServer: true });
+  const server = createServer();
+  let seenAuth = [];
+  server.on("upgrade", (req, socket, head) => {
+    upgradeAttempts += 1;
+    seenAuth.push(req.headers.authorization);
+    if (req.headers.authorization === "Bearer fresh-at") {
+      wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+      return;
+    }
+    socket.write("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 55\r\nConnection: close\r\n\r\n{\"error\":{\"message\":\"A valid Radius bearer credential is required\"}}");
+    socket.destroySoon();
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const gateway = `http://127.0.0.1:${server.address().port}`;
+  process.env.PIWEB_RADIUS_GATEWAY = gateway;
+  t.after(async () => {
+    if (prevGateway === undefined) delete process.env.PIWEB_RADIUS_GATEWAY;
+    else process.env.PIWEB_RADIUS_GATEWAY = prevGateway;
+    for (const ws of wss.clients) ws.terminate();
+    wss.close();
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(() => r()));
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const serverId = randomUUID();
+  await writeFile(join(dir, "piweb-radius.json"), JSON.stringify({
+    version: 1, serverId, remoteOn: true, sharedUsers: [], origin: null, name: null,
+    identity: { principal: "usr_me", organization: "org_1", name: "我", email: "" },
+    credential: { type: "oauth", access: "stale-at", refresh: "valid-rf", expires: Date.now() + 3600_000, gateway },
+  }));
+
+  let refreshCalls = 0;
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.pathname === "/v1/oauth/token") {
+      refreshCalls += 1;
+      assert.match(String(init.body), /refresh_token=valid-rf/);
+      return new Response(JSON.stringify({ access_token: "fresh-at", refresh_token: "valid-rf-2", expires_in: 3600, scope: "gateway offline_access" }), { status: 200 });
+    }
+    if (u.pathname === "/v1/context") {
+      return new Response(JSON.stringify({ actor: { principal_id: "usr_me", email: "" }, organization: { id: "org_1", name: "Org" } }), { status: 200 });
+    }
+    if (u.pathname.includes("/members/")) {
+      return new Response(JSON.stringify({ member: { display_name: "我" } }), { status: 200 });
+    }
+    return new Response("{}", { status: 200 });
+  };
+
+  const manager = createRadiusRemote({ agentDir: dir, getPort: () => 30142, fetchImpl, logger: { warn: () => {}, log: () => {} } });
+  t.after(async () => { await manager.dispose(); });
+  await manager.init();
+
+  let snap = manager.getSnapshot();
+  for (let i = 0; i < 100 && snap.remote.status !== "online"; i++) {
+    await sleep(50);
+    snap = manager.getSnapshot();
+  }
+  assert.equal(snap.remote.status, "online", "刷新出新 token 后隧道应能重新上线: " + JSON.stringify(snap.remote));
+  assert.equal(snap.signedIn, true);
+  assert.equal(refreshCalls, 1);
+  assert.ok(seenAuth.includes("Bearer stale-at") && seenAuth.includes("Bearer fresh-at"));
+  assert.ok(upgradeAttempts >= 2);
+  const persisted = JSON.parse(await readFile(join(dir, "piweb-radius.json"), "utf8"));
+  assert.equal(persisted.credential.access, "fresh-at");
+});
+
+test("remote 隧道 401 且 refresh invalid_grant：自动退出登录、停止重连并提示重新登录", async (t) => {
+  const prevGateway = process.env.PIWEB_RADIUS_GATEWAY;
+  const dir = await mkdtemp(join(tmpdir(), "piweb-auth-exp-"));
+  let upgradeAttempts = 0;
+  const server = createServer();
+  server.on("upgrade", (_req, socket) => {
+    upgradeAttempts += 1;
+    socket.write("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 55\r\nConnection: close\r\n\r\n{\"error\":{\"message\":\"A valid Radius bearer credential is required\"}}");
+    socket.destroySoon();
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const gateway = `http://127.0.0.1:${server.address().port}`;
+  process.env.PIWEB_RADIUS_GATEWAY = gateway;
+  t.after(async () => {
+    if (prevGateway === undefined) delete process.env.PIWEB_RADIUS_GATEWAY;
+    else process.env.PIWEB_RADIUS_GATEWAY = prevGateway;
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(() => r()));
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  await writeFile(join(dir, "piweb-radius.json"), JSON.stringify({
+    version: 1, serverId: randomUUID(), remoteOn: true, sharedUsers: [], origin: null, name: null,
+    identity: { principal: "usr_me", organization: "org_1", name: "我", email: "" },
+    credential: { type: "oauth", access: "dead-at", refresh: "dead-rf", expires: Date.now() + 3600_000, gateway },
+  }));
+
+  const fetchImpl = async (url) => {
+    const u = new URL(String(url));
+    if (u.pathname === "/v1/oauth/token") {
+      return new Response(JSON.stringify({ error: "invalid_grant", error_description: "Refresh token is not valid." }), { status: 400 });
+    }
+    if (u.pathname === "/v1/context") {
+      // 模拟真实 Radius 现象：旧 access 调 REST context 仍返回 200，但隧道与 refresh 已失效
+      return new Response(JSON.stringify({ actor: { principal_id: "usr_me", email: "" }, organization: { id: "org_1", name: "Org" } }), { status: 200 });
+    }
+    return new Response("{}", { status: 200 });
+  };
+
+  const manager = createRadiusRemote({ agentDir: dir, getPort: () => 30142, fetchImpl, logger: { warn: () => {}, log: () => {} } });
+  t.after(async () => { await manager.dispose(); });
+  await manager.init();
+
+  let snap = manager.getSnapshot();
+  for (let i = 0; i < 100 && snap.signedIn; i++) {
+    await sleep(50);
+    snap = manager.getSnapshot();
+  }
+  assert.equal(snap.signedIn, false, "refresh 返回 invalid_grant 后应自动退出登录");
+  assert.equal(snap.remote.status, "off");
+  assert.equal(snap.remote.on, false);
+  assert.match(snap.login.error || "", /重新登录/);
+  const persisted = JSON.parse(await readFile(join(dir, "piweb-radius.json"), "utf8"));
+  assert.equal(persisted.credential, null);
+  assert.equal(persisted.remoteOn, false);
+
+  // 不再继续无限 401 重连
+  const attemptsAtLogout = upgradeAttempts;
+  await sleep(1500);
+  assert.equal(upgradeAttempts, attemptsAtLogout, "退出登录后不应再继续发起隧道连接");
 });

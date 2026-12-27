@@ -6,6 +6,7 @@ import {
   rpcSetModel,
   type ModelInfo,
 } from "../api";
+import { isCoarsePointer } from "../appHelpers";
 import { CheckIcon, ModelIcon } from "./Icons";
 import { useT } from "../i18n";
 
@@ -94,7 +95,7 @@ export function ModelMenu({ cwd, sessionFile, label, onPicked }: ModelMenuProps)
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || isCoarsePointer()) return;
     inputRef.current?.focus();
   }, [open]);
 

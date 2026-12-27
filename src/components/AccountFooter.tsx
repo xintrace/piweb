@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { logoutRadius, openRemoteDevice } from "../api";
-import { copyToClipboard } from "../clipboard";
+import { copyDeferredToClipboard, copyToClipboard } from "../clipboard";
 import { useT } from "../i18n";
 import { runRemoteAction, useRemoteSnapshot } from "../hooks/useRemote";
 import {
@@ -90,10 +90,17 @@ export function AccountFooter({ onOpenSettings }: AccountFooterProps) {
     setLinkBusy(true);
     setError(null);
     try {
-      const { url } = await openRemoteDevice({ organization: data.user.organization, server: data.remote.serverId });
-      await copyToClipboard(url);
-      setLinkCopied(true);
-      setTimeout(() => setLinkCopied(false), 2200);
+      // 点击手势内同步发起请求并预占剪贴板，否则 await 网络请求后浏览器会拒绝写入剪贴板
+      const urlPromise = openRemoteDevice({ organization: data.user.organization, server: data.remote.serverId }).then(({ url }) => url);
+      const copyPromise = copyDeferredToClipboard(urlPromise);
+      await urlPromise;
+      const ok = await copyPromise;
+      if (ok) {
+        setLinkCopied(true);
+        setTimeout(() => setLinkCopied(false), 2200);
+      } else {
+        setError(tr("复制失败，请手动复制链接"));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
