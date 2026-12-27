@@ -618,11 +618,6 @@ export function Sidebar({
             </span>
           )}
           {state === "running" && <SideLoading />}
-          {state === "done" && (
-            <span className="session-done" aria-hidden="true">
-              <CheckIcon size={13} />
-            </span>
-          )}
           <span className="mark" />
         </button>
         <div className="session-actions">
@@ -832,15 +827,7 @@ export function Sidebar({
                 >
                   <MoreIcon size={13} />
                 </button>
-                {list.some((s) => s.running) ? (
-                  <SideLoading />
-                ) : (
-                  list.some((s) => doneFiles?.has(s.file)) && (
-                    <span className="repo-done" title={tr("已完成")}>
-                      <CheckIcon size={13} />
-                    </span>
-                  )
-                )}
+                {list.some((s) => s.running) && <SideLoading />}
               </div>
               {bulkMode && (
                 <div className="sb-bulk-bar">

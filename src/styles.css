@@ -150,7 +150,9 @@ button:focus-visible, textarea:focus-visible {
   position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
   width: 4px; height: 4px; border-radius: 50%; background: transparent;
 }
+.session.running .mark { background: var(--blue); }
 .session.waiting .mark { background: var(--amber); }
+.session.done .mark { background: var(--green); }
 /* 侧栏运行态 loading：会话/项目标题后的迷你旋转圈 */
 .side-loading {
   flex: none;
@@ -160,13 +162,6 @@ button:focus-visible, textarea:focus-visible {
 }
 /* 会话行 loading 固定在行右侧，不随悬停让位而移动 */
 .session .side-loading { position: absolute; right: 8px; top: calc(50% - 7px); }
-/* 会话完成标记：固定在会话标题右侧 */
-.session .session-done {
-  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
-  display: inline-flex; align-items: center; color: var(--green);
-}
-/* 项目完成标记：排在项目标题行末尾 */
-.repo-done { flex: none; display: inline-flex; align-items: center; color: var(--green); }
 
 /* ===== 主区 ===== */
 .main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1 1 auto; }
@@ -1466,17 +1461,12 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .session-row:hover .session, .session-row:has(:focus-visible) .session { padding-right: 54px; }
 .session-row.archived-row:hover .session, .session-row.archived-row:has(:focus-visible) .session { padding-right: 78px; }
 .session-row.selectable:hover .session, .session-row.selectable:has(:focus-visible) .session { padding-right: 8px; }
-/* 运行中/已完成会话：文字给右侧状态图标让位，悬停时操作按钮排在状态图标左侧 */
-.session-row .session:has(.side-loading),
-.session-row .session:has(.session-done) { padding-right: 26px; }
+/* 运行中会话：文字给右侧 loading 让位，悬停时操作按钮排在 loading 左侧 */
+.session-row .session:has(.side-loading) { padding-right: 26px; }
 .session-row:hover .session:has(.side-loading),
-.session-row:has(:focus-visible) .session:has(.side-loading),
-.session-row:hover .session:has(.session-done),
-.session-row:has(:focus-visible) .session:has(.session-done) { padding-right: 74px; }
+.session-row:has(:focus-visible) .session:has(.side-loading) { padding-right: 74px; }
 .session-row.archived-row:hover .session:has(.side-loading),
-.session-row.archived-row:has(:focus-visible) .session:has(.side-loading),
-.session-row.archived-row:hover .session:has(.session-done),
-.session-row.archived-row:has(:focus-visible) .session:has(.session-done) { padding-right: 98px; }
+.session-row.archived-row:has(:focus-visible) .session:has(.side-loading) { padding-right: 98px; }
 .session-name { flex: 1; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 会话行累计费用/用量角标：悬停或聚焦时隐藏，给快捷操作按钮让位 */
 .session-cost {
@@ -1491,8 +1481,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   opacity: 0; pointer-events: none; transition: opacity .1s;
 }
 .session-row:hover .session-actions, .session-row:has(:focus-visible) .session-actions { opacity: 1; pointer-events: auto; }
-.session-row:has(.side-loading) .session-actions,
-.session-row:has(.session-done) .session-actions { right: 28px; }
+.session-row:has(.side-loading) .session-actions { right: 28px; }
 .session-actions button {
   display: grid; place-items: center;
   width: 22px; height: 22px; border-radius: 4px;
@@ -2446,6 +2435,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 /* 侧栏会话状态：等待确认 / 已完成 */
 .session.waiting { color: var(--text); }
 .session.waiting .mark { width: 6px; height: 6px; left: 7px; animation: mark-pulse 1.4s ease-in-out infinite; }
+.session.done .mark { width: 6px; height: 6px; left: 7px; }
 @keyframes mark-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: .35; }
@@ -3969,8 +3959,7 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
   .session { padding: 9px 10px 9px 20px; font-size: 14px; }
   .session-actions { opacity: 1; pointer-events: auto; right: 2px; }
   .session-actions button { width: 28px; height: 28px; }
-  .session-row:has(.side-loading) .session-actions,
-  .session-row:has(.session-done) .session-actions { right: 32px; }
+  .session-row:has(.side-loading) .session-actions { right: 32px; }
   .sb-search input { height: 36px; font-size: 16px; border-radius: 8px; }
   .sb-search-clear { width: 30px; height: 30px; }
   .sb-settings { padding: 9px 8px; font-size: 13px; }
@@ -4010,19 +3999,13 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
   .session-row:has(:focus-visible) .session { padding-right: 68px; }
   .session-row .session:has(.side-loading),
   .session-row:hover .session:has(.side-loading),
-  .session-row:has(:focus-visible) .session:has(.side-loading),
-  .session-row .session:has(.session-done),
-  .session-row:hover .session:has(.session-done),
-  .session-row:has(:focus-visible) .session:has(.session-done) { padding-right: 98px; }
+  .session-row:has(:focus-visible) .session:has(.side-loading) { padding-right: 98px; }
   .session-row.archived-row .session,
   .session-row.archived-row:hover .session,
   .session-row.archived-row:has(:focus-visible) .session { padding-right: 94px; }
   .session-row.archived-row .session:has(.side-loading),
   .session-row.archived-row:hover .session:has(.side-loading),
-  .session-row.archived-row:has(:focus-visible) .session:has(.side-loading),
-  .session-row.archived-row .session:has(.session-done),
-  .session-row.archived-row:hover .session:has(.session-done),
-  .session-row.archived-row:has(:focus-visible) .session:has(.session-done) { padding-right: 124px; }
+  .session-row.archived-row:has(:focus-visible) .session:has(.side-loading) { padding-right: 124px; }
   .session-row.selectable .session,
   .session-row.selectable:hover .session,
   .session-row.selectable:has(:focus-visible) .session { padding-right: 8px; }
