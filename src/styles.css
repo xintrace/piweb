@@ -363,7 +363,7 @@ button:focus-visible, textarea:focus-visible {
   padding: 24px 32px 36px;
   display: flex; flex-direction: column; gap: 16px;
 }
-.load-earlier-wrap { display: flex; justify-content: center; padding: 4px 0; }
+.load-earlier-wrap { display: flex; justify-content: center; gap: 8px; padding: 4px 0; }
 .load-earlier-btn {
   font-size: 12px; padding: 5px 14px; border-radius: 999px;
   border: 1px solid var(--border, rgba(128,128,128,.25));
@@ -615,7 +615,7 @@ button:focus-visible, textarea:focus-visible {
   display: flex; align-items: center; gap: 6px;
   width: 100%; text-align: left;
   padding: 5px 8px; border-radius: 6px;
-  font-family: var(--sans); font-size: 13px; color: var(--text);
+  font-family: var(--sans); font-size: 12px; color: var(--text);
 }
 .file-icon { display: inline-flex; align-items: center; flex: none; color: var(--faint); }
 .file-row:hover .file-icon, .file-row.active .file-icon { color: var(--muted); }
@@ -2322,6 +2322,8 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums;
   padding: 0 6px; border-radius: 999px; background: var(--bg-hover); line-height: 17px;
 }
+.rail-menu-earlier-row { display: flex; flex-direction: column; gap: 6px; margin: 6px 6px 0; }
+.rail-menu-earlier-row .rail-menu-earlier { flex: none; width: 100%; margin: 0; white-space: nowrap; }
 .rail-menu-earlier {
   flex: none;
   margin: 6px 6px 0;
@@ -4087,7 +4089,7 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
   .tab { padding: 9px 12px 10px; font-size: 13px; }
   .pane { padding: 12px; }
   .folder { padding: 12px 4px 4px; }
-  .file-row { padding: 9px 8px; gap: 8px; font-size: 14px; }
+  .file-row { padding: 9px 8px; gap: 8px; font-size: 13px; }
   .viewer-back { padding: 7px 10px; font-size: 12px; }
 
   /* 设置 / 引导 / 命令面板 */

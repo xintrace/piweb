@@ -1,5 +1,11 @@
 export type ThemePreference = "auto" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
+/** 任务完成提示音：总是播放 / 仅切到后台时播放 / 不播放 */
+export type DoneSoundMode = "always" | "background" | "off";
+
+export function readDoneSoundMode(value: unknown): DoneSoundMode {
+  return value === "always" || value === "background" || value === "off" ? value : "always";
+}
 
 export const THEME_OPTIONS: readonly { id: ThemePreference; label: string }[] = [
   { id: "auto", label: "跟随系统" },
@@ -38,6 +44,7 @@ export interface StationPrefsPatch {
   theme?: ThemePreference;
   fontSize?: number;
   chatWidth?: number;
+  doneSound?: DoneSoundMode;
 }
 
 export const STATION_KEYS = {
@@ -59,6 +66,7 @@ export const STATION_KEYS = {
   theme: "pi-station:theme",
   fontSize: "pi-station:font-size",
   chatWidth: "pi-station:chat-width",
+  doneSound: "pi-station:done-sound",
 } as const;
 
 const MAX_DRAFT_KEYS = 50;
@@ -189,6 +197,10 @@ export function loadFontSize(): number {
 export function loadChatWidth(): number {
   const raw = readPref(STATION_KEYS.chatWidth);
   return raw === null ? CHAT_WIDTH_DEFAULT : clampChatWidth(Number(raw));
+}
+
+export function loadDoneSound(): DoneSoundMode {
+  return readDoneSoundMode(readPref(STATION_KEYS.doneSound));
 }
 
 export function loadQueueMode(): QueueMode {

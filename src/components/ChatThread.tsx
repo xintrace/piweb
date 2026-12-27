@@ -32,6 +32,7 @@ import { loadRailLocked, saveRailLocked } from "../stationPrefs";
 import { replaceSessionRefsWithTokens, splitSessionRefs } from "../sessionRefs";
 import { buildRoundProcess, isRoundProcessCollapsed, loadRoundFold, saveRoundFold, type RoundProcessSummary } from "../roundProcess";
 import { collectRoundStats, type RoundStats as RoundStatsData } from "../roundStats";
+import { earlierWindowStart } from "../messageWindow";
 
 const FILE_REF_RE = /<file name="([^"]*)">\n?([\s\S]*?)\n?<\/file>\s*/g;
 const INITIAL_WINDOW = 80;
@@ -1558,7 +1559,7 @@ export function ChatThread({
     return () => cancelAnimationFrame(raf);
   }, [pinSignal]);
 
-  // 长会话窗口化：默认只渲染末尾 INITIAL_WINDOW 条；展开更早消息时按首条可见消息恢复滚动锚点，避免跳动
+  // 长会话窗口化：默认只渲染末尾 INITIAL_WINDOW 条；展开更早消息时一次回退到上一个用户消息并滚动到该处
   const windowKey = `${sessionId ?? ""}:${viewLeaf ?? ""}`;
   const [winState, setWinState] = useState<{ key: string; start: number; auto: boolean }>(() => ({
     key: windowKey,
@@ -1569,7 +1570,7 @@ export function ChatThread({
     Math.max(0, winState.key === windowKey ? winState.start : Math.max(0, messages.length - INITIAL_WINDOW)),
     messages.length,
   );
-  const windowAnchorRef = useRef<{ idx: number; top: number } | null>(null);
+  const earlierScrollRef = useRef<{ idx: number; top: number | null } | null>(null);
 
   useEffect(() => {
     setWinState((prev) => {
@@ -1585,30 +1586,45 @@ export function ChatThread({
   }, [windowKey, messages]);
 
   useLayoutEffect(() => {
-    const anchor = windowAnchorRef.current;
-    if (!anchor) return;
-    windowAnchorRef.current = null;
+    const target = earlierScrollRef.current;
+    if (!target) return;
+    earlierScrollRef.current = null;
     const root = scrollRef.current;
     if (!root) return;
-    const node = root.querySelector<HTMLElement>(`[data-msg-idx="${anchor.idx}"]`);
+    const node = root.querySelector<HTMLElement>(`[data-msg-idx="${target.idx}"]`);
     if (!node) return;
-    const delta = node.getBoundingClientRect().top - anchor.top;
-    if (delta !== 0) root.scrollTop += delta;
+    if (target.top === null) {
+      // 跳到目标消息顶部
+      const offset = node.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+      root.scrollTop = Math.max(0, offset - 12);
+    } else {
+      // 保持目标消息在加载前的视口位置，避免页面跳动
+      const delta = node.getBoundingClientRect().top - target.top;
+      if (delta !== 0) root.scrollTop += delta;
+    }
   }, [windowStart]);
 
   function loadEarlierMessages() {
+    pinnedRef.current = false;
+    setAtBottom(false);
+    const nextStart = earlierWindowStart(messages, windowStart, WINDOW_CHUNK);
+    earlierScrollRef.current = { idx: nextStart, top: null };
+    setWinState({
+      key: windowKey,
+      start: nextStart,
+      auto: false,
+    });
+  }
+
+  function loadAllMessages() {
     const root = scrollRef.current;
     const first = root?.querySelector<HTMLElement>("[data-msg-idx]");
     pinnedRef.current = false;
     setAtBottom(false);
-    if (first && Number(first.getAttribute("data-msg-idx")) === windowStart) {
-      windowAnchorRef.current = { idx: windowStart, top: first.getBoundingClientRect().top };
-    }
-    setWinState({
-      key: windowKey,
-      start: Math.max(0, windowStart - WINDOW_CHUNK),
-      auto: false,
-    });
+    earlierScrollRef.current = first && windowStart > 0
+      ? { idx: Number(first.getAttribute("data-msg-idx")), top: first.getBoundingClientRect().top }
+      : { idx: 0, top: null };
+    setWinState({ key: windowKey, start: 0, auto: false });
   }
 
   // 书签/搜索跳转：滚动到对应消息并短暂高亮；若目标在折叠窗口之外，先扩窗把它渲染出来
@@ -1829,6 +1845,9 @@ export function ChatThread({
               <button type="button" className="load-earlier-btn" onClick={loadEarlierMessages}>
                 {tr("加载更早的消息（还有 {n} 条）", { n: windowStart })}
               </button>
+              <button type="button" className="load-earlier-btn" onClick={loadAllMessages}>
+                {tr("加载全部")}
+              </button>
             </div>
           )}
           {messages.slice(windowStart).map((m, offset) => {
@@ -1972,16 +1991,28 @@ export function ChatThread({
                   <span className="rail-menu-count">{railItems.length}</span>
                 </div>
                 {windowStart > 0 && (
-                  <button
-                    type="button"
-                    className="rail-menu-earlier"
-                    onClick={(e) => {
-                      loadEarlierMessages();
-                      if (e.detail > 0) e.currentTarget.blur();
-                    }}
-                  >
-                    {tr("加载更早的消息（还有 {n} 条）", { n: windowStart })}
-                  </button>
+                  <div className="rail-menu-earlier-row">
+                    <button
+                      type="button"
+                      className="rail-menu-earlier"
+                      onClick={(e) => {
+                        loadEarlierMessages();
+                        if (e.detail > 0) e.currentTarget.blur();
+                      }}
+                    >
+                      {tr("加载更早的消息（还有 {n} 条）", { n: windowStart })}
+                    </button>
+                    <button
+                      type="button"
+                      className="rail-menu-earlier"
+                      onClick={(e) => {
+                        loadAllMessages();
+                        if (e.detail > 0) e.currentTarget.blur();
+                      }}
+                    >
+                      {tr("加载全部")}
+                    </button>
+                  </div>
                 )}
                 <div className="rail-menu-list" ref={railListRef}>
                   {railItems.map((item) => {

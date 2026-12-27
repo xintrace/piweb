@@ -47,8 +47,10 @@ import {
   clampFontSize,
   readThemePreference,
   type StationPrefsPatch,
+  type DoneSoundMode,
   type ThemePreference,
 } from "../stationPrefs";
+import { playDoneSound } from "../doneNotify";
 
 /** 非组件函数里使用的翻译（语言切换时组件会重渲染，渲染期调用可拿到最新语言） */
 function g(zh: string, vars?: Record<string, string | number | null | undefined>): string {
@@ -76,6 +78,7 @@ interface SettingsDialogProps {
   theme: ThemePreference;
   fontSize: number;
   chatWidth: number;
+  doneSound: DoneSoundMode;
   /** 打开时默认定位的页签（如引导页结束后的「模型」） */
   initialTab?: Tab;
   /** 手机端独立页面模式：全屏铺满、无遮罩，不再以弹窗呈现 */
@@ -516,6 +519,7 @@ export function SettingsDialog({
   theme,
   fontSize,
   chatWidth,
+  doneSound,
   initialTab,
   page = false,
   onTabChange,
@@ -1020,6 +1024,7 @@ export function SettingsDialog({
       theme: "auto",
       fontSize: FONT_SIZE_DEFAULT,
       chatWidth: CHAT_WIDTH_DEFAULT,
+      doneSound: "always",
     });
     setStationMsg(tr("已恢复默认界面设置"));
   }
@@ -1384,6 +1389,30 @@ export function SettingsDialog({
                   {tr("清空")}
                 </button>
               )}
+            </div>
+          </div>
+          <div className="set-field">
+            <div className="set-field-head">
+              <span className="set-field-label">{tr("任务完成提示音")}</span>
+              <HintDot text={tr("会话一轮任务结束时播放提示音；离开标签页期间完成的会话还会在浏览器标签图标上显示绿色对勾标记。仅保存在当前浏览器。")} />
+            </div>
+            <div className="set-field-control">
+              <SettingSelect
+                value={doneSound}
+                options={[
+                  { value: "always", label: tr("总是播放") },
+                  { value: "background", label: tr("仅切到后台时播放") },
+                  { value: "off", label: tr("不播放") },
+                ]}
+                onChange={(v) => {
+                  onApplyStation({ doneSound: v === "background" || v === "off" ? v : "always" });
+                  setStationMsg(null);
+                }}
+                ariaLabel={tr("任务完成提示音")}
+              />
+              <button type="button" className="set-mini-btn" onClick={() => playDoneSound(true)}>
+                {tr("试听")}
+              </button>
             </div>
           </div>
           <div className="set-field">

@@ -80,6 +80,7 @@ import { replaceSessionRefsWithTokens } from "./sessionRefs";
 import { streamTurnStore } from "./streamStore";
 import { hasDocumentSelection, isInterruptKey, setInterruptKeys } from "./interruptKey";
 import { useStationPrefs } from "./hooks/useStationPrefs";
+import { playDoneSound, primeDoneSound, setTabDoneFavicon } from "./doneNotify";
 import { useRemoteSnapshot } from "./hooks/useRemote";
 import { SB_DEFAULT_WIDTH, loadDefaultCwd, loadInputDrafts, loadNewSessionDefaults, loadQueueMode, readParkedDraft, saveInputDrafts, saveNewSessionDefaults, saveQueueMode, writeParkedDraft, type QueueMode } from "./stationPrefs";
 import type { Message, RawBlock, SessionDetail, SessionSummary, ToolPart } from "./types";
@@ -159,6 +160,7 @@ export function App() {
     theme,
     fontSize,
     chatWidth,
+    doneSound,
     applyStationPrefs,
   } = useStationPrefs();
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -273,7 +275,7 @@ export function App() {
   const [doneFiles, setDoneFiles] = useState<Set<string>>(() => new Set());
   /** 浏览器 tab 标题的基础文案（扩展 setTitle 可修改） */
   const [baseTitle, setBaseTitle] = useState("Pi Web");
-  /** 用户不在页面时任务完成，在 tab 标题上显示「✓」提示；切回页面后清除 */
+  /** 用户不在页面时任务完成，把 tab favicon 换成带对勾的完成图标；切回页面后清除 */
   const [tabDone, setTabDone] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [pendingSend, setPendingSend] = useState(false);
@@ -949,8 +951,11 @@ export function App() {
       const curHostKey = curNow ? hostKeyByDraftIdRef.current.get(curNow.id) : undefined;
       const sf = typeof rec._sessionFile === "string" ? rec._sessionFile : "";
       const isActive = Boolean(curNow && (sf === curNow.file || rec._key === curNow.file || (curHostKey && rec._key === curHostKey)));
-      // 用户切到别的标签页或窗口失焦时，在浏览器 tab 标题上留完成提示
-      if (document.visibilityState === "hidden" || !document.hasFocus()) setTabDone(true);
+      // 用户切到别的标签页或窗口失焦时，在浏览器 tab 上显示完成图标
+      const inBackground = document.visibilityState === "hidden" || !document.hasFocus();
+      if (inBackground) setTabDone(true);
+      // 手动中止（aborted）不播放提示音
+      if (rec.aborted !== true && doneSound !== "off" && (doneSound === "always" || inBackground)) playDoneSound();
       if (sf && !isActive) {
         setDoneFiles((prev) => (prev.has(sf) ? prev : new Set([...prev, sf])));
         const name = sessionsRef.current.find((s) => s.file === sf)?.name ?? tr("后台会话");
@@ -1337,14 +1342,27 @@ export function App() {
       .catch(() => {});
   }
 
-  // 有未回答的扩展请求时在标题前加「●」提醒；页面外任务完成时加「✓」提示（切回页面后清除）
+  // 有未回答的扩展请求时在标题前加「●」提醒；页面外任务完成时改用带对勾的 favicon 提示（不再改标题文字）
   const pendingUiCount = Object.keys(uiRequests).length;
   useEffect(() => {
     let prefix = "";
     if (pendingUiCount > 0) prefix += `● ${pendingUiCount > 1 ? `(${pendingUiCount}) ` : ""}`;
-    if (tabDone) prefix += `✓ ${tr("已完成")} · `;
     document.title = `${prefix}${baseTitle}`;
-  }, [pendingUiCount, tabDone, baseTitle, tr]);
+  }, [pendingUiCount, baseTitle]);
+
+  useEffect(() => {
+    void setTabDoneFavicon(tabDone);
+  }, [tabDone]);
+
+  // 首次用户手势时解锁浏览器音频上下文，确保后续任务完成提示音可以出声
+  useEffect(() => {
+    window.addEventListener("pointerdown", primeDoneSound, { passive: true });
+    window.addEventListener("keydown", primeDoneSound);
+    return () => {
+      window.removeEventListener("pointerdown", primeDoneSound);
+      window.removeEventListener("keydown", primeDoneSound);
+    };
+  }, []);
 
   // 切回当前标签页或窗口重新聚焦后，清除 tab 完成提示
   useEffect(() => {
@@ -3727,6 +3745,7 @@ export function App() {
             theme={theme}
             fontSize={fontSize}
             chatWidth={chatWidth}
+            doneSound={doneSound}
             initialTab={settingsTab ?? undefined}
             page={isMobile}
             onTabChange={handleSettingsTabChange}

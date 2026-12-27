@@ -7,6 +7,7 @@ import {
   loadChatWidth,
   loadCodeWrap,
   loadDefaultCwd,
+  loadDoneSound,
   loadFontSize,
   loadSavedDirs,
   loadSidebarCollapsed,
@@ -17,6 +18,7 @@ import {
   resolveTheme,
   THEME_CHANGE_EVENT,
   writePref,
+  type DoneSoundMode,
   type StationPrefsPatch,
   type ThemePreference,
 } from "../stationPrefs";
@@ -51,6 +53,7 @@ export function useStationPrefs() {
   const [theme, setThemeState] = useState<ThemePreference>(loadThemePref);
   const [fontSize, setFontSizeState] = useState<number>(loadFontSize);
   const [chatWidth, setChatWidthState] = useState<number>(loadChatWidth);
+  const [doneSound, setDoneSoundState] = useState<DoneSoundMode>(loadDoneSound);
 
   /** 拖拽时传 { persist: false } 避免每个 pointermove 都写 localStorage，松手后再持久化 */
   const setSbWidth = useCallback(
@@ -101,6 +104,10 @@ export function useStationPrefs() {
   }, [chatWidth]);
 
   useEffect(() => {
+    writePref(STATION_KEYS.doneSound, doneSound);
+  }, [doneSound]);
+
+  useEffect(() => {
     writePref(STATION_KEYS.savedDirs, JSON.stringify(savedDirs));
   }, [savedDirs]);
 
@@ -118,6 +125,7 @@ export function useStationPrefs() {
       if (patch.theme !== undefined) setThemeState(patch.theme);
       if (patch.fontSize !== undefined) setFontSizeState(clampFontSize(patch.fontSize));
       if (patch.chatWidth !== undefined) setChatWidthState(clampChatWidth(patch.chatWidth));
+      if (patch.doneSound !== undefined) setDoneSoundState(patch.doneSound);
     },
     [setSbWidth],
   );
@@ -138,6 +146,7 @@ export function useStationPrefs() {
     theme,
     fontSize,
     chatWidth,
+    doneSound,
     applyStationPrefs,
   };
 }
