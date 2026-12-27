@@ -334,7 +334,14 @@ function slimMessage(msg, file, entryId, timingLookup) {
 }
 
 function slimEntry(e, file, timingLookup) {
-  const out = { type: e.type, id: e.id, timestamp: e.timestamp, message: slimMessage(e.message, file, e.id, timingLookup) };
+  // parentId 用于前端在会话树中定位条目（如「编辑重发」需知道被编辑消息的父节点作为目标 leaf）
+  const out = {
+    type: e.type,
+    id: e.id,
+    parentId: e.parentId ?? null,
+    timestamp: e.timestamp,
+    message: slimMessage(e.message, file, e.id, timingLookup),
+  };
   if (e.type === "compaction") {
     out.summary = e.summary;
     out.tokensBefore = e.tokensBefore;

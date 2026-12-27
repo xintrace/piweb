@@ -177,3 +177,11 @@ test("标签透明：运行中追加的 label 与后续条目成为兄弟时不�
   assert.deepEqual(v.branches[0].entryIds, [sid(1), sid(2), sid(4)]);
   assert.deepEqual(v.labels, { [sid(2)]: "标签A", [sid(1)]: "标签B" });
 });
+
+test("slimEntry 保留 parentId：供前端编辑重发定位被编辑消息的父节点", async () => {
+  const { slimEntry } = await import("../server/session-shapes.mjs");
+  const out = slimEntry(msg("u2", "a1", "user", "编辑我"), "", () => null);
+  assert.equal(out.parentId, "a1");
+  const root = slimEntry(msg("u1", null, "user", "第一条"), "", () => null);
+  assert.equal(root.parentId, null);
+});

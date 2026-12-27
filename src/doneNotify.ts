@@ -81,8 +81,16 @@ const ICON_SIZE = 64;
 
 let doneIconDataUrl: string | null = null;
 let doneIconPromise: Promise<string> | null = null;
-let savedIconLinks: HTMLLinkElement[] | null = null;
-let faviconRequestSeq = 0;
+let desiredTabDone = false;
+
+interface IconLinkSnapshot {
+  href: string | null;
+  type: string | null;
+  sizes: string | null;
+}
+
+// 按元素记录初始属性，原地改 href（不删除/新建节点，避免 Chrome 图标缓存与增删竞态）
+const iconSnapshots = new WeakMap<HTMLLinkElement, IconLinkSnapshot>();
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -149,46 +157,62 @@ function buildDoneIconDataUrl(): Promise<string> {
   return doneIconPromise;
 }
 
+function applyFaviconHref(href: string, snapshotMode: "done" | "default"): void {
+  const links = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'));
+  if (!links.length && snapshotMode === "done") {
+    // 极端情况下页面原本没有 icon link 时才补一个
+    const link = document.createElement("link");
+    link.rel = "icon";
+    document.head.appendChild(link);
+    links.push(link);
+  }
+  for (const link of links) {
+    let snap = iconSnapshots.get(link);
+    if (!snap && link.getAttribute("href") !== doneIconDataUrl) {
+      snap = {
+        href: link.getAttribute("href"),
+        type: link.getAttribute("type"),
+        sizes: link.getAttribute("sizes"),
+      };
+      iconSnapshots.set(link, snap);
+    }
+    if (snapshotMode === "done") {
+      link.setAttribute("type", "image/png");
+      link.setAttribute("sizes", `${ICON_SIZE}x${ICON_SIZE}`);
+      link.setAttribute("href", href);
+    } else {
+      if (snap) {
+        if (snap.href === null) link.removeAttribute("href");
+        else link.setAttribute("href", snap.href);
+        if (snap.type === null) link.removeAttribute("type");
+        else link.setAttribute("type", snap.type);
+        if (snap.sizes === null) link.removeAttribute("sizes");
+        else link.setAttribute("sizes", snap.sizes);
+      } else {
+        link.setAttribute("href", href);
+      }
+    }
+  }
+}
+
 /**
  * 切换浏览器 tab 的 favicon：任务在后台完成时显示「原图标 + 绿色对勾角标」，
- * 用户切回标签页后恢复默认 favicon。
+ * 用户切回标签页（已读）后原地恢复默认 favicon。
  */
-export async function setTabDoneFavicon(active: boolean): Promise<void> {
+export function setTabDoneFavicon(active: boolean): Promise<void> | void {
   if (typeof document === "undefined") return;
-  const seq = ++faviconRequestSeq;
-  let href: string | null = null;
-  if (active) {
-    try {
-      href = await buildDoneIconDataUrl();
-    } catch {
-      return;
-    }
-    if (seq !== faviconRequestSeq) return;
-  }
-
-  const current = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'));
-  if (active && href) {
-    if (!savedIconLinks) savedIconLinks = current.map((el) => el.cloneNode(true) as HTMLLinkElement);
-    for (const el of current) el.remove();
-    const link = document.createElement("link");
-    link.rel = "icon";
-    link.type = "image/png";
-    link.sizes = `${ICON_SIZE}x${ICON_SIZE}`;
-    link.href = href;
-    document.head.appendChild(link);
+  desiredTabDone = active;
+  if (!active) {
+    applyFaviconHref("/favicon.png", "default");
     return;
   }
-
-  // 恢复默认 favicon
-  for (const el of current) el.remove();
-  if (savedIconLinks) {
-    for (const orig of savedIconLinks) document.head.appendChild(orig.cloneNode(true) as HTMLLinkElement);
-    savedIconLinks = null;
-  } else if (!current.length) {
-    const link = document.createElement("link");
-    link.rel = "icon";
-    link.type = "image/png";
-    link.href = "/favicon.png";
-    document.head.appendChild(link);
+  if (doneIconDataUrl) {
+    applyFaviconHref(doneIconDataUrl, "done");
+    return;
   }
+  return buildDoneIconDataUrl()
+    .then((href) => {
+      if (desiredTabDone) applyFaviconHref(href, "done");
+    })
+    .catch(() => {});
 }

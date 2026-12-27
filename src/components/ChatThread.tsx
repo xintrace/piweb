@@ -505,16 +505,6 @@ export type RunStatusKind = "running" | "bash" | "compacting";
 /** 消息流末尾的运行状态行：贴近正在输出的内容，代替原来右上角的悬浮状态 */
 function RunStatusLine({ kind }: { kind: RunStatusKind }) {
   const tr = useT();
-  const [elapsed, setElapsed] = useState(0);
-
-  useEffect(() => {
-    const start = Date.now();
-    setElapsed(0);
-    const timer = window.setInterval(() => {
-      setElapsed(Math.floor((Date.now() - start) / 1000));
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [kind]);
 
   let label = tr("运行中…");
   if (kind === "bash") label = tr("执行命令中…");
@@ -524,7 +514,6 @@ function RunStatusLine({ kind }: { kind: RunStatusKind }) {
     <div className="run-status" role="status" aria-live="polite">
       <span className="spinner" />
       <span>{label}</span>
-      {elapsed >= 1 && <span className="run-elapsed">{elapsed}s</span>}
     </div>
   );
 }
@@ -910,7 +899,6 @@ function hasRoundFooter(meta: RoundMeta): boolean {
 interface MessageRowProps {
   m: Message;
   meta?: RoundMeta;
-  sessionRunning: boolean;
   sessionFile: string | null;
   labels?: Record<string, string>;
   bookmarked: boolean;
@@ -929,7 +917,6 @@ interface MessageRowProps {
 const MessageRow = memo(function MessageRow({
   m,
   meta,
-  sessionRunning,
   sessionFile,
   labels,
   bookmarked,
@@ -1014,7 +1001,7 @@ const MessageRow = memo(function MessageRow({
           )}
         </div>
       )}
-      {meta && meta.files.length > 0 && !sessionRunning && <EditedFilesSection files={meta.files} onOpenFile={onOpenFile} />}
+      {meta && meta.files.length > 0 && <EditedFilesSection files={meta.files} onOpenFile={onOpenFile} />}
       {meta && hasRoundFooter(meta) && (
         // 历史轮次的标签不受本会话运行态限制：标签是追加写入的 label entry，
         // 运行中打标签不影响当前轮生成；只有正在进行中的当前轮由下方 stream-tail 单独禁用
@@ -1030,7 +1017,6 @@ interface LiveStreamTailProps {
   lastPersisted?: Message;
   viewingHistory: boolean;
   persistedToolIds: Set<string>;
-  sessionRunning: boolean;
   sessionFile: string | null;
   labels?: Record<string, string>;
   onFork?: (entryId: string) => void;
@@ -1054,7 +1040,6 @@ const LiveStreamTail = memo(function LiveStreamTail({
   lastPersisted,
   viewingHistory,
   persistedToolIds,
-  sessionRunning,
   sessionFile,
   labels,
   onFork,
@@ -1106,7 +1091,6 @@ const LiveStreamTail = memo(function LiveStreamTail({
     <MessageRow
       key={`out:${o.id}`}
       m={{ kind: "user", key: `out:${o.id}`, text: o.text, pending: o.status }}
-      sessionRunning={sessionRunning}
       sessionFile={sessionFile}
       labels={labels}
       bookmarked={false}
@@ -1121,7 +1105,6 @@ const LiveStreamTail = memo(function LiveStreamTail({
   );
 
   const sharedRowProps = {
-    sessionRunning,
     sessionFile,
     labels,
     bookmarked: false,
@@ -1746,7 +1729,7 @@ export function ChatThread({
 
   // 每轮对话的轮末元数据（修改文件与 diff、token/费用/工具统计、分支/标签锚点 entryId）
   const roundMeta = useMemo(() => buildRoundMeta(messages, cwd), [messages, cwd]);
-  // 会话运行中不展示更改的文件，等会话结束（空闲）后再显示
+  // 会话运行状态：历史轮次的编辑文件卡片始终保留，当前轮由下方 stream-tail 实时展示
   const sessionRunning = streaming || runStatus !== null;
 
   const toggleBookmark = useCallback((entryId: string, name: string) => {
@@ -1878,7 +1861,6 @@ export function ChatThread({
               msgIndex={index}
               m={m}
               meta={deferredMeta && index === messages.length - 1 ? undefined : roundMeta.get(index)}
-              sessionRunning={sessionRunning}
               sessionFile={sessionFile}
               labels={labels}
               bookmarked={(m.kind === "user" || m.kind === "assistant") && m.entryId ? Boolean(localBookmarks[m.entryId]) : false}
@@ -1900,7 +1882,6 @@ export function ChatThread({
             lastPersisted={lastPersisted}
             viewingHistory={viewingHistory}
             persistedToolIds={persistedToolIds}
-            sessionRunning={sessionRunning}
             sessionFile={sessionFile}
             labels={labels}
             onFork={onFork}
@@ -1914,6 +1895,9 @@ export function ChatThread({
             hideLiveProcess={currentRoundCollapsed}
             onLiveReply={handleLiveReply}
           />
+          {deferredMeta && deferredMeta.files.length > 0 && (
+            <EditedFilesSection files={deferredMeta.files} onOpenFile={onOpenFile} />
+          )}
           {(runStatus || deferredMeta) && (
             runStatus && deferredMeta && !deferredMeta.stats.errorMessage ? (
               <div className="run-status-bar">

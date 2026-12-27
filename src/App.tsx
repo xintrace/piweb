@@ -2353,9 +2353,19 @@ export function App() {
       setRpcError(tr("未找到要编辑的消息"));
       return { ok: false };
     }
-    const expectedLeafId = branchEntries[forkIdx]!.parentId ?? null;
+    let expectedLeafId: string | null | undefined = branchEntries[forkIdx]!.parentId;
     try {
       await ensureHostOnFile(cwd, cur.file, cur.file);
+
+      // 兼容旧版服务端：会话详情条目不携带 parentId 时，向 host 查询原始树条目取真实 parentId，
+      // 否则 expectedLeafId 恒为 null，navigateTree 明明已成功也会被误判为「分支切换未完成」
+      if (expectedLeafId === undefined) {
+        const all = await rpcCommand(cwd, cur.file, { id: `tree-${Date.now()}`, type: "get_entries" });
+        const rawEntries = (all.data as { entries?: { id?: string; parentId?: string | null }[] } | undefined)?.entries ?? [];
+        const raw = rawEntries.find((e) => e.id === edit.entryId);
+        if (all.success === false || !raw) throw new Error(tr("未找到要编辑的消息"));
+        expectedLeafId = raw.parentId ?? null;
+      }
 
       // 确认当前 host 已注入树内分支扩展，避免未注册时斜杠命令被当成普通文本发给模型
       if (!branchCapableRef.current.has(cur.file)) {
