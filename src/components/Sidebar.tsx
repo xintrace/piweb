@@ -9,10 +9,13 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
   CloseIcon,
   CopyIcon,
   DownloadIcon,
   FolderIcon,
+  FolderMinusIcon,
   FolderOpenIcon,
   ListIcon,
   MoreIcon,
@@ -102,6 +105,7 @@ import { STATION_KEYS } from "../stationPrefs";
 
 const COLLAPSE_KEY = STATION_KEYS.collapsedProjects;
 const ORDER_KEY = STATION_KEYS.projectOrder;
+const REMOVED_KEY = STATION_KEYS.removedProjects;
 const SESSION_PAGE_SIZE = 10;
 
 function loadProjectOrder(): string[] {
@@ -118,6 +122,15 @@ function loadCollapsed(): Record<string, boolean> {
     return JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? "{}") || {};
   } catch {
     return {};
+  }
+}
+
+function loadRemovedProjects(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REMOVED_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
   }
 }
 
@@ -163,6 +176,9 @@ export function Sidebar({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
   const [sessionLimits, setSessionLimits] = useState<Record<string, number>>({});
   const [showArchived, setShowArchived] = useState(false);
+  /** 被从侧边栏移除的项目（cwd 或 file，持久化在本地；不删除会话） */
+  const [removedProjects, setRemovedProjects] = useState<string[]>(loadRemovedProjects);
+  const [showRemoved, setShowRemoved] = useState(false);
   /** 归档区按项目筛选（点击项目菜单「查看已归档」时设置） */
   const [archivedProjectFilter, setArchivedProjectFilter] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
@@ -182,6 +198,10 @@ export function Sidebar({
   useEffect(() => {
     try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed)); } catch { /* 本地存储不可用时忽略 */ }
   }, [collapsed]);
+
+  useEffect(() => {
+    try { localStorage.setItem(REMOVED_KEY, JSON.stringify(removedProjects)); } catch { /* 本地存储不可用时忽略 */ }
+  }, [removedProjects]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -315,12 +335,14 @@ export function Sidebar({
   const matches = (s: SessionSummary) =>
     !kw || s.name.toLowerCase().includes(kw) || (s.cwd ?? "").toLowerCase().includes(kw);
 
-  // 按项目分组（未归档）；默认目录即使没有会话也置顶显示为一个可选项目
+  // 按项目分组（未归档）；默认目录即使没有会话也置顶显示为一个可选项目；已移除的项目不显示
+  const removedSet = new Set(removedProjects);
   const groups = new Map<string, SessionSummary[]>();
-  if (defaultProjectCwd && !kw) groups.set(defaultProjectCwd, []);
+  if (defaultProjectCwd && !kw && !removedSet.has(defaultProjectCwd)) groups.set(defaultProjectCwd, []);
   for (const s of activeSessions) {
     if (!matches(s)) continue;
     const key = s.cwd ?? s.file;
+    if (removedSet.has(key)) continue;
     const list = groups.get(key);
     if (list) list.push(s);
     else groups.set(key, [s]);
@@ -490,6 +512,34 @@ export function Sidebar({
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
+  /** 折叠所有项目分组 */
+  function collapseAllProjects() {
+    setCollapsed(() => Object.fromEntries(orderedEntries.map(([key]) => [key, true])));
+  }
+
+  /** 展开所有项目分组 */
+  function expandAllProjects() {
+    setCollapsed({});
+  }
+
+  /** 从侧边栏移除项目（不删除会话），可在「已移除的项目」中恢复 */
+  function removeProject(key: string) {
+    setRemovedProjects((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    setCollapsed((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    if (bulkProject === key) exitBulkProject();
+    if (archivedProjectFilter === key) setArchivedProjectFilter(null);
+  }
+
+  /** 恢复被移除的项目 */
+  function restoreProject(key: string) {
+    setRemovedProjects((prev) => prev.filter((k) => k !== key));
+  }
+
   function openMenu(s: SessionSummary, x: number, y: number) {
     setProjectMenu(null);
     setMenu({ s, x, y });
@@ -618,6 +668,11 @@ export function Sidebar({
             </span>
           )}
           {state === "running" && <SideLoading />}
+          {state === "done" && (
+            <span className="session-done" aria-hidden="true">
+              <CheckIcon size={13} />
+            </span>
+          )}
           <span className="mark" />
         </button>
         <div className="session-actions">
@@ -827,7 +882,15 @@ export function Sidebar({
                 >
                   <MoreIcon size={13} />
                 </button>
-                {list.some((s) => s.running) && <SideLoading />}
+                {list.some((s) => s.running) ? (
+                  <SideLoading />
+                ) : (
+                  list.some((s) => doneFiles?.has(s.file)) && (
+                    <span className="repo-done" title={tr("已完成")}>
+                      <CheckIcon size={13} />
+                    </span>
+                  )
+                )}
               </div>
               {bulkMode && (
                 <div className="sb-bulk-bar">
@@ -904,6 +967,9 @@ export function Sidebar({
         })}
         {activeSessions.length === 0 && !kw && !sessionsLoading && <div className="repo">{tr("暂无会话")}</div>}
         {activeSessions.length === 0 && !kw && sessionsLoading && <div className="repo">{tr("加载中…")}</div>}
+        {activeSessions.length > 0 && !kw && !sessionsLoading && orderedEntries.length === 0 && (
+          <div className="repo">{tr("所有项目已移除")}</div>
+        )}
         {kw && groups.size === 0 && filteredArchived.length === 0 && (
           <div className="repo">{tr("没有匹配的会话")}</div>
         )}
@@ -1014,6 +1080,45 @@ export function Sidebar({
         </div>
       )}
 
+      {removedProjects.length > 0 && (
+        <div className="sb-archived sb-removed">
+          <div className="sb-archived-top">
+            <button
+              type="button"
+              className="sb-archived-head"
+              onClick={() => setShowRemoved((v) => !v)}
+              aria-expanded={showRemoved}
+            >
+              <span className="repo-caret">
+                {showRemoved ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+              </span>
+              <FolderMinusIcon size={14} />
+              <span>{tr("已移除的项目")}</span>
+              <span className="sb-archived-count">{removedProjects.length}</span>
+            </button>
+          </div>
+          {showRemoved && (
+            <div className="sb-archived-list">
+              {removedProjects.map((key) => (
+                <div key={key} className="sb-removed-item" title={key}>
+                  <span className="sb-removed-name">{tr(projectOf(key))}</span>
+                  <button
+                    type="button"
+                    className="sb-removed-restore"
+                    title={tr("恢复 {name}", { name: projectOf(key) })}
+                    aria-label={tr("恢复 {name}", { name: projectOf(key) })}
+                    onClick={() => restoreProject(key)}
+                  >
+                    <RestoreIcon size={12} />
+                    {tr("恢复")}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {projectMenu && (() => {
         const cwd = projectMenu.cwd;
         const projectSessions = activeSessions.filter((s) => (s.cwd ?? s.file) === cwd);
@@ -1068,6 +1173,31 @@ export function Sidebar({
               type="button"
               className="ctx-menu-item"
               role="menuitem"
+              onClick={() => {
+                closeProjectMenu();
+                collapseAllProjects();
+              }}
+            >
+              <ChevronsDownUpIcon size={14} />
+              {tr("全部折叠")}
+            </button>
+            <button
+              type="button"
+              className="ctx-menu-item"
+              role="menuitem"
+              onClick={() => {
+                closeProjectMenu();
+                expandAllProjects();
+              }}
+            >
+              <ChevronsUpDownIcon size={14} />
+              {tr("全部展开")}
+            </button>
+            <div className="ctx-menu-sep" />
+            <button
+              type="button"
+              className="ctx-menu-item"
+              role="menuitem"
               disabled={projectSessions.length === 0}
               onClick={() => {
                 closeProjectMenu();
@@ -1095,6 +1225,20 @@ export function Sidebar({
                 <span className="ctx-menu-count">{projectArchivedCount}</span>
               </button>
             )}
+            <div className="ctx-menu-sep" />
+            <button
+              type="button"
+              className="ctx-menu-item danger"
+              role="menuitem"
+              title={tr("从侧边栏移除该项目（不删除会话）")}
+              onClick={() => {
+                closeProjectMenu();
+                removeProject(cwd);
+              }}
+            >
+              <FolderMinusIcon size={14} />
+              {tr("移除项目")}
+            </button>
             <div className="ctx-menu-sep" />
             <button
               type="button"

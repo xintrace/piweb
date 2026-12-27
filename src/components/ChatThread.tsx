@@ -755,12 +755,12 @@ function formatModelError(raw: string): string {
 /** 本轮统计文本行（tokens/s、费用、耗时、工具次数、模型、状态徽标） */
 function RoundStats({ stats: s, showModel = true }: { stats: RoundStatsData; showModel?: boolean }) {
   const tr = useT();
-  const tps = s.outputTps;
-  const requestTps = s.requestSec !== null && s.output > 0 ? s.output / s.requestSec : null;
+  // 主显示纯解码速度（与 magpie 同口径）；含首 token 的平均速度仅放在 tooltip 参考
+  const mainTps = s.outputTps;
   const fmtTps = (n: number) => (n >= 100 ? n.toFixed(0) : n.toFixed(1));
   const statTitle = [
-    tps === null ? "" : `${tr("解码速度（不含首 token 延迟）")} ${fmtTps(tps)} tokens/s`,
-    requestTps === null ? "" : `${tr("平均输出速度（含首 token 延迟）")} ${fmtTps(requestTps)} tokens/s`,
+    s.outputTps === null ? "" : `${tr("解码速度（不含首 token 延迟）")} ${fmtTps(s.outputTps)} tokens/s`,
+    s.avgTps === null ? "" : `${tr("平均输出速度（含首 token 延迟）")} ${fmtTps(s.avgTps)} tokens/s`,
     `${tr("输入")} ${s.input} · ${tr("输出")} ${s.output}`,
     `${tr("缓存读取")} ${s.cacheRead} · ${tr("缓存写入")} ${s.cacheWrite}`,
     `${tr("费用")} $${s.cost.toFixed(6)}`,
@@ -772,8 +772,8 @@ function RoundStats({ stats: s, showModel = true }: { stats: RoundStatsData; sho
 
   return (
     <div className="round-stats" title={statTitle}>
-      {tps !== null && (
-        <span className="round-stat tps">{fmtTps(tps)} tokens/s</span>
+      {mainTps !== null && (
+        <span className="round-stat tps">{fmtTps(mainTps)} tokens/s</span>
       )}
       {s.cost > 0 && (
         <span className="round-stat">${s.cost < 0.01 ? s.cost.toFixed(4) : s.cost.toFixed(3)}</span>

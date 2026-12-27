@@ -14,6 +14,8 @@ import {
   Cloud,
   ChevronLeft,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   Cpu,
   Download,
@@ -29,6 +31,7 @@ import {
   FileText,
   FileVideoCamera,
   Folder,
+  FolderMinus,
   FolderOpen,
   Gauge,
   GitBranch,
@@ -94,6 +97,7 @@ export const PlusIcon = wrap(Plus);
 export const ModelIcon = wrap(Cpu);
 export const BulbIcon = wrap(Lightbulb);
 export const FolderIcon = wrap(Folder);
+export const FolderMinusIcon = wrap(FolderMinus);
 export const FolderOpenIcon = wrap(FolderOpen);
 export const FileIcon = wrap(File);
 
@@ -152,6 +156,8 @@ export const Share2Icon = wrap(Share2);
 export const ChevronDownIcon = wrap(ChevronDown);
 export const ChevronLeftIcon = wrap(ChevronLeft);
 export const ChevronRightIcon = wrap(ChevronRight);
+export const ChevronsDownUpIcon = wrap(ChevronsDownUp);
+export const ChevronsUpDownIcon = wrap(ChevronsUpDown);
 export const ChatIcon = wrap(MessageSquare);
 export const NewChatIcon = wrap(MessageSquarePlus);
 export const ActivityIcon = wrap(Activity);

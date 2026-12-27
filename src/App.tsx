@@ -3334,7 +3334,6 @@ export function App() {
                   setFocusTick((v) => v + 1);
                 }}
               >
-                {(streaming || pendingSend || Boolean(bashRun)) && <SideLoading />}
                 {renaming ? (
                   <input
                     className="rename-input"

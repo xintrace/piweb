@@ -55,6 +55,7 @@ export const STATION_KEYS = {
   defaultCwd: "pi-station:default-cwd",
   savedDirs: "pi-station:saved-dirs",
   collapsedProjects: "pi-station:collapsed-projects",
+  removedProjects: "pi-station:removed-projects",
   projectOrder: "pi-station:project-order",
   panelWidth: "pi-station:panel-width",
   lang: "pi-station:lang",
