@@ -3715,6 +3715,7 @@ export function App() {
         cwd={current?.cwd ?? null}
         openRequest={fileOpenRequest}
         onClose={() => setPanelOpen(false)}
+        onQuote={quoteToInput}
       />
 
       {settingsOpen && (

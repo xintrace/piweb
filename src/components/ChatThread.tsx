@@ -26,6 +26,7 @@ import {
   WrenchIcon,
 } from "./Icons";
 import { FileTypeIcon } from "./FileTypeIcon";
+import { SelectionQuoteButton, useDomSelectionQuote } from "./SelectionQuote";
 import { useLang, useT } from "../i18n";
 import { buildOutline, formatOutlineTime, splitOutlineRail } from "../outline";
 import { loadRailLocked, saveRailLocked } from "../stationPrefs";
@@ -1279,9 +1280,14 @@ export function ChatThread({
     if (!currentRound) return;
     setRoundFold((prev) => (prev[currentRound.key] === true ? prev : { ...prev, [currentRound.key]: true }));
   }, [currentRound]);
-  /** 划选引用浮层：选中文本与其在 chat-wrap 内的定位 */
-  const [selectionPopup, setSelectionPopup] = useState<{ text: string; top: number; left: number } | null>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
+  /** 划选引用：在消息流内选中一段文字后浮出「引用」按钮，把选区送进输入框 */
+  const streamRef = useRef<HTMLDivElement>(null);
+  const {
+    popup: selectionPopup,
+    capture: handleSelectionEnd,
+    clear: clearSelectionQuote,
+    apply: applySelectionQuote,
+  } = useDomSelectionQuote({ root: streamRef, onQuote });
   const [activeOutlineId, setActiveOutlineId] = useState<string | null>(null);
   const [railTops, setRailTops] = useState<Record<string, number>>({});
   const [hoverRailKey, setHoverRailKey] = useState<string | null>(null);
@@ -1655,77 +1661,9 @@ export function ChatThread({
     if (el) el.scrollTop = el.scrollHeight;
   }
 
-  // 划选文本引用：在消息流内选中一段文字后，浮出「引用」按钮把选区送进输入框
-  function handleSelectionEnd() {
-    if (!onQuote) return;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-      setSelectionPopup(null);
-      return;
-    }
-    const text = sel.toString().trim();
-    const stream = scrollRef.current?.querySelector(".stream");
-    const wrap = wrapRef.current;
-    const range = sel.getRangeAt(0);
-    if (!text || !stream || !wrap || !stream.contains(range.commonAncestorContainer)) {
-      setSelectionPopup(null);
-      return;
-    }
-    const rect = range.getBoundingClientRect();
-    const wrapRect = wrap.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) {
-      setSelectionPopup(null);
-      return;
-    }
-    // 浮层在选区上方居中，靠近顶部时改放下方，横向留出自身宽度避免贴边
-    const half = 60;
-    const centerX = Math.min(Math.max(rect.left - wrapRect.left + rect.width / 2, half), Math.max(wrapRect.width - half, half));
-    const topInWrap = rect.top - wrapRect.top;
-    const top = topInWrap > 42 ? topInWrap - 34 : Math.max(rect.bottom - wrapRect.top + 8, 4);
-    setSelectionPopup({ text, top, left: centerX });
-  }
-
-  function applySelectionQuote() {
-    const popup = selectionPopup;
-    setSelectionPopup(null);
-    if (!popup) return;
-    window.getSelection()?.removeAllRanges();
-    onQuote?.(popup.text);
-  }
-
-  // 选区被清空（点击别处、Esc）时收起浮层；切会话也收起
   useEffect(() => {
-    if (!selectionPopup) return;
-    const onSelectionChange = () => {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) setSelectionPopup(null);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setSelectionPopup(null);
-        window.getSelection()?.removeAllRanges();
-        return;
-      }
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName ?? "";
-      const editing = tag === "INPUT" || tag === "TEXTAREA" || Boolean(target?.isContentEditable);
-      if (!editing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "q") {
-        e.preventDefault();
-        applySelectionQuote();
-      }
-    };
-    document.addEventListener("selectionchange", onSelectionChange);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("selectionchange", onSelectionChange);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [selectionPopup]);
-
-  useEffect(() => {
-    setSelectionPopup(null);
-  }, [sessionId]);
+    clearSelectionQuote();
+  }, [sessionId, clearSelectionQuote]);
 
   // 每轮对话的轮末元数据（修改文件与 diff、token/费用/工具统计、分支/标签锚点 entryId）
   const roundMeta = useMemo(() => buildRoundMeta(messages, cwd), [messages, cwd]);
@@ -1787,7 +1725,7 @@ export function ChatThread({
   const renderedRoundHeads = new Set<string>();
 
   return (
-    <div className="chat-wrap" ref={wrapRef}>
+    <div className="chat-wrap">
       <div className="chat-body">
         <div className="chat-main">
           {showToolbar && (
@@ -1819,10 +1757,10 @@ export function ChatThread({
           const near = isNearBottom(el);
           pinnedRef.current = near;
           setAtBottom(near);
-          setSelectionPopup((p) => (p ? null : p));
+          clearSelectionQuote();
         }}
       >
-        <div className="stream">
+        <div className="stream" ref={streamRef}>
           {windowStart > 0 && (
             <div className="load-earlier-wrap">
               <button type="button" className="load-earlier-btn" onClick={loadEarlierMessages}>
@@ -2030,20 +1968,7 @@ export function ChatThread({
         </div>
       </div>
       {selectionPopup && onQuote && (
-        <button
-          type="button"
-          className="selection-quote"
-          style={{ top: `${selectionPopup.top}px`, left: `${selectionPopup.left}px` }}
-          title={tr("引用所选内容到输入框（快捷键 Q）")}
-          aria-label={tr("引用所选内容到输入框")}
-          aria-keyshortcuts="Q"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={applySelectionQuote}
-        >
-          <ChatIcon size={12} />
-          {tr("引用")}
-          <kbd className="selection-quote-kbd">Q</kbd>
-        </button>
+        <SelectionQuoteButton popup={selectionPopup} onQuote={applySelectionQuote} />
       )}
       {!atBottom && (
         <button type="button" className="scroll-jump" onClick={jumpToBottom} title={tr("回到底部")}>

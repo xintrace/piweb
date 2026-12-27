@@ -4,6 +4,7 @@ import { fsFile, gitDiff } from "../api";
 import { ArrowDownIcon, ArrowUpIcon, CloseIcon, DiffIcon, EyeIcon, FileIcon } from "./Icons";
 import { Markdown } from "../markdown";
 import { useT } from "../i18n";
+import { SelectionQuoteButton, useDomSelectionQuote } from "./SelectionQuote";
 
 function isMarkdownPath(path: string): boolean {
   return /\.(md|markdown|mdx)$/i.test(path);
@@ -245,17 +246,26 @@ export function FileViewer({
   cwd,
   path,
   locate,
+  onQuote,
 }: {
   cwd: string;
   path: string;
   /** 来自 file:// 链接 #Lx-Ly 的行定位请求：切到源码视图并高亮/滚动到目标行 */
   locate?: { line: number; endLine?: number; tick: number } | null;
+  /** 框选代码/文本后引用到输入框 */
+  onQuote?: (text: string) => void;
 }) {
   const tr = useT();
   const [text, setText] = useState<string | null>(null);
   const [binary, setBinary] = useState(false);
   const [diff, setDiff] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const {
+    popup: quotePopup,
+    capture: captureQuote,
+    clear: clearQuote,
+    apply: applyQuote,
+  } = useDomSelectionQuote({ root: bodyRef, onQuote });
   const [mode, setMode] = useState<"content" | "preview" | "diff">(() =>
     isMarkdownPath(path) ? "preview" : "content",
   );
@@ -275,6 +285,11 @@ export function FileViewer({
     setFindIndex(0);
     setPreviewMatches([]);
   }, [path]);
+
+  // 切换文件/视图模式时清掉残留的引用浮层
+  useEffect(() => {
+    clearQuote();
+  }, [path, mode, clearQuote]);
 
   const focusStart = locate?.line ?? null;
   const focusEnd = locate?.line ? (locate.endLine ?? locate.line) : null;
@@ -579,7 +594,13 @@ export function FileViewer({
           </button>
         </div>
       )}
-      <div ref={bodyRef} className={`viewer-body ${mode === "preview" ? "viewer-markdown" : ""}`}>
+      <div
+        ref={bodyRef}
+        className={`viewer-body ${mode === "preview" ? "viewer-markdown" : ""}`}
+        onMouseUp={captureQuote}
+        onKeyUp={captureQuote}
+        onScroll={clearQuote}
+      >
         {mode === "preview" &&
           (binary ? (
             <div className="empty">{tr("二进制文件，未预览")}</div>
@@ -630,6 +651,7 @@ export function FileViewer({
             })
           ))}
       </div>
+      {quotePopup && onQuote && <SelectionQuoteButton popup={quotePopup} onQuote={applyQuote} />}
     </div>
   );
 }

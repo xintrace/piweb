@@ -15,6 +15,7 @@ import {
 import { useT } from "../i18n";
 import { STATION_KEYS } from "../stationPrefs";
 import { FileTypeIcon } from "./FileTypeIcon";
+import { SelectionQuoteButton, useDomSelectionQuote } from "./SelectionQuote";
 
 type TabId = "files" | "diff" | "terminal";
 
@@ -58,6 +59,8 @@ interface ContextPanelProps {
   openRequest?: { path: string; cwd: string; line?: number; endLine?: number; tick: number } | null;
   /** 收起右侧面板（保留主区左上角开关的同时，在面板内也提供收起入口） */
   onClose?: () => void;
+  /** 框选代码/终端输出后引用到输入框 */
+  onQuote?: (text: string) => void;
 }
 
 const PANEL_WIDTH_KEY = STATION_KEYS.panelWidth;
@@ -91,7 +94,7 @@ function readPanelWidth() {
   return PANEL_DEFAULT_WIDTH;
 }
 
-export function ContextPanel({ open, cwd, openRequest = null, onClose }: ContextPanelProps) {
+export function ContextPanel({ open, cwd, openRequest = null, onClose, onQuote }: ContextPanelProps) {
   const tr = useT();
   const [width, setWidth] = useState<number>(readPanelWidth);
   const [tab, setTab] = useState<TabId>("files");
@@ -117,6 +120,18 @@ export function ContextPanel({ open, cwd, openRequest = null, onClose }: Context
   /** 需要滚动并高亮的行号范围（来自 file:// 链接的 #Lx-Ly 锚点） */
   const [locate, setLocate] = useState<{ line: number; endLine?: number; tick: number } | null>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
+  const diffViewRef = useRef<HTMLDivElement>(null);
+  const {
+    popup: diffQuotePopup,
+    capture: captureDiffQuote,
+    clear: clearDiffQuote,
+    apply: applyDiffQuote,
+  } = useDomSelectionQuote({ root: diffViewRef, onQuote });
+
+  // 切换文件/标签/会话时清掉残留的划选引用浮层
+  useEffect(() => {
+    clearDiffQuote();
+  }, [diffPath, tab, cwd, clearDiffQuote]);
 
   // 切换会话/项目时重置文件面板状态，避免用新 cwd 读取上一个项目的文件
   useEffect(() => {
@@ -328,7 +343,7 @@ export function ContextPanel({ open, cwd, openRequest = null, onClose }: Context
             </div>
             <div ref={viewerRef} className="viewer-host">
               <Suspense fallback={<div className="empty">{tr("加载中…")}</div>}>
-                <FileViewer cwd={viewerBase ?? cwd} path={diffPath} locate={locate} />
+                <FileViewer cwd={viewerBase ?? cwd} path={diffPath} locate={locate} onQuote={onQuote} />
               </Suspense>
             </div>
           </div>
@@ -397,7 +412,13 @@ export function ContextPanel({ open, cwd, openRequest = null, onClose }: Context
                 <div className="diff-head">
                   <span>{currentDiffFile}</span>
                 </div>
-                <div className="diff-view">
+                <div
+                  className="diff-view"
+                  ref={diffViewRef}
+                  onMouseUp={captureDiffQuote}
+                  onKeyUp={captureDiffQuote}
+                  onScroll={clearDiffQuote}
+                >
                   {diff === null && <div className="empty">{tr("加载中…")}</div>}
                   {diff !== null && diff.trim() === "" && <div className="empty">{tr("无差异")}</div>}
                   {diff !== null &&
@@ -408,6 +429,9 @@ export function ContextPanel({ open, cwd, openRequest = null, onClose }: Context
                       </div>
                     ))}
                 </div>
+                {diffQuotePopup && onQuote && (
+                  <SelectionQuoteButton popup={diffQuotePopup} onQuote={applyDiffQuote} />
+                )}
               </>
             )}
           </div>
@@ -415,7 +439,7 @@ export function ContextPanel({ open, cwd, openRequest = null, onClose }: Context
 
         {terminalSeen && (
           <Suspense fallback={<div className="empty">{tr("加载中…")}</div>}>
-            <TerminalPane cwd={cwd} active={tab === "terminal"} />
+            <TerminalPane cwd={cwd} active={tab === "terminal"} onQuote={onQuote} />
           </Suspense>
         )}
 

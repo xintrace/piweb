@@ -5,10 +5,13 @@ import "@xterm/xterm/css/xterm.css";
 import { isCoarsePointer } from "../appHelpers";
 import { useT } from "../i18n";
 import { THEME_CHANGE_EVENT } from "../stationPrefs";
+import { SelectionQuoteButton, placeSelectionQuote, type SelectionQuotePopup } from "./SelectionQuote";
 
 interface TerminalPaneProps {
   cwd: string | null;
   active: boolean;
+  /** 框选终端输出后引用到输入框 */
+  onQuote?: (text: string) => void;
 }
 
 type ConnStatus = "idle" | "connecting" | "connected" | "exited" | "error";
@@ -80,7 +83,48 @@ function currentTermTheme() {
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
 
-export function TerminalPane({ cwd, active }: TerminalPaneProps) {
+/** 根据 xterm 选区计算引用浮层（文本 + 视口内位置）；无选区或不可见时返回 null */
+function termQuotePopup(term: Terminal): SelectionQuotePopup | null {
+  const text = term.getSelection();
+  if (!text.trim()) return null;
+  const pos = term.getSelectionPosition();
+  const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+  if (!pos || !screen) return null;
+  const rect = screen.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  // 终端面板收起或被遮挡时屏幕矩形会在视口外，不显示浮层
+  if (
+    rect.right <= 0 ||
+    rect.left >= window.innerWidth ||
+    rect.bottom <= 0 ||
+    rect.top >= window.innerHeight
+  ) {
+    return null;
+  }
+  const cols = Math.max(term.cols, 1);
+  const rows = Math.max(term.rows, 1);
+  const cellW = rect.width / cols;
+  const cellH = rect.height / rows;
+  const viewportY = term.buffer.active.viewportY;
+  const rowA = pos.start.y - viewportY;
+  const rowB = pos.end.y - viewportY;
+  const topRow = Math.min(rowA, rowB);
+  const bottomRow = Math.max(rowA, rowB);
+  if (bottomRow < 0 || topRow > rows - 1) return null;
+  const clampedTop = Math.max(0, Math.min(rows - 1, topRow));
+  const clampedBottom = Math.max(0, Math.min(rows - 1, bottomRow));
+  const colMin = Math.min(pos.start.x, pos.end.x);
+  const colMax = Math.max(pos.start.x, pos.end.x);
+  const centerX =
+    topRow === bottomRow
+      ? rect.left + ((colMin + Math.max(colMax, colMin + 1)) / 2) * cellW
+      : rect.left + rect.width / 2;
+  const topY = rect.top + clampedTop * cellH;
+  const bottomY = rect.top + (clampedBottom + 1) * cellH;
+  return { text, ...placeSelectionQuote(centerX, topY, bottomY) };
+}
+
+export function TerminalPane({ cwd, active, onQuote }: TerminalPaneProps) {
   const tr = useT();
   const trRef = useRef(tr);
   trRef.current = tr;
@@ -101,7 +145,29 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
   const [status, setStatus] = useState<ConnStatus>("idle");
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [quotePopup, setQuotePopup] = useState<SelectionQuotePopup | null>(null);
+  const onQuoteRef = useRef(onQuote);
+  onQuoteRef.current = onQuote;
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  /** 根据终端选区同步划选引用浮层（选区变化/滚动/尺寸变化时调用） */
+  function syncTermQuote(term: Terminal) {
+    const next = onQuoteRef.current ? termQuotePopup(term) : null;
+    setQuotePopup((prev) => {
+      if (!prev && !next) return prev;
+      if (prev && next && prev.text === next.text && prev.top === next.top && prev.left === next.left) return prev;
+      return next;
+    });
+  }
+
+  // xterm 重新选中完全相同的区间时不会触发 onSelectionChange（旧选区坐标缓存），
+  // 因此鼠标/触摸选完后主动再同步一次，保证同一段输出可以反复框选引用
+  function scheduleTermQuoteSync(term: Terminal | null = termRef.current) {
+    if (!term) return;
+    requestAnimationFrame(() => {
+      if (termRef.current === term) syncTermQuote(term);
+    });
+  }
 
   function clearReconnectTimer() {
     if (reconnectTimerRef.current) {
@@ -342,7 +408,11 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
       void e;
     }
       }
+      syncTermQuote(term);
     });
+    // 终端选区是 xterm 内部状态，不走 DOM selection，需单独监听并浮出引用按钮
+    term.onSelectionChange(() => syncTermQuote(term));
+    term.onScroll(() => syncTermQuote(term));
 
     setStatus("connecting");
     setExitCode(null);
@@ -350,11 +420,21 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
     openSocket(targetCwd, gen);
   }
 
+  // 切到其它页签时收起引用浮层（xterm 选区可能仍在，切回后按选区重新计算）
+  useEffect(() => {
+    if (!active) {
+      setQuotePopup(null);
+      return;
+    }
+    if (termRef.current) syncTermQuote(termRef.current);
+  }, [active]);
+
   // 切换会话目录时断开本地连接（后端 PTY 进入保活期保留，不主动杀）；切到其它页签时保持连接
   // biome-ignore lint/correctness/useExhaustiveDependencies: 会话生命周期仅随 cwd 变化重置
   useEffect(() => {
     return () => {
       teardownSession();
+      setQuotePopup(null);
       setStatus("idle");
       setExitCode(null);
       setErrorMsg(null);
@@ -492,11 +572,13 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
       </div>
       <div
         className="term-body"
+        onMouseUp={() => scheduleTermQuoteSync()}
         onTouchStart={(e) => {
           const t = e.touches[0];
           touchStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
         }}
         onTouchEnd={(e) => {
+          scheduleTermQuoteSync();
           if (!isCoarsePointer() || status === "exited") return;
           const start = touchStartRef.current;
           const t = e.changedTouches[0];
@@ -511,6 +593,18 @@ export function TerminalPane({ cwd, active }: TerminalPaneProps) {
         <div ref={hostRef} className="term-host" />
         {!cwd && (
           <div className="empty">{tr("选择一个会话后可在此打开终端")}</div>
+        )}
+        {quotePopup && onQuote && (
+          <SelectionQuoteButton
+            popup={quotePopup}
+            showKbd={false}
+            onQuote={() => {
+              const text = quotePopup.text;
+              setQuotePopup(null);
+              termRef.current?.clearSelection();
+              onQuote(text);
+            }}
+          />
         )}
       </div>
     </div>

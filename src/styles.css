@@ -358,6 +358,8 @@ button:focus-visible, textarea:focus-visible {
   animation: selection-quote-in .12s ease-out;
 }
 .selection-quote:hover { background: #000; }
+/* 通用划选引用浮层：跨消息流/文件查看器/终端，直接使用 viewport 坐标 */
+.selection-quote.selection-quote-fixed { position: fixed; z-index: 35; }
 @keyframes selection-quote-in {
   from { opacity: 0; transform: translateX(-50%) translateY(3px); }
   to { opacity: 1; transform: translateX(-50%) translateY(0); }
