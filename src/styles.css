@@ -1408,6 +1408,18 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 }
 .dir-add:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .dir-add:disabled { opacity: .5; cursor: default; }
+.dir-add-inline { padding: 6px 6px 4px; border-top: 1px solid var(--line-soft); margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.dir-add-input {
+  width: 100%; padding: 5px 7px; font: 11px var(--mono);
+  border: 1px solid var(--line); border-radius: 6px; outline: none; color: var(--text); background: var(--panel);
+}
+.dir-add-input:focus { border-color: var(--line); }
+.dir-add-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.dir-add-mini { padding: 3px 9px; font-size: 11px; border-radius: 5px; background: var(--bg-hover); color: var(--text); }
+.dir-add-mini:hover:not(:disabled) { background: var(--bg-selected); }
+.dir-add-mini.primary { background: var(--btn-solid); color: var(--btn-solid-text); }
+.dir-add-mini.primary:hover:not(:disabled) { background: var(--btn-solid); opacity: .88; }
+.dir-add-mini:disabled { opacity: .45; cursor: default; }
 .branch-pop {
   width: 240px; min-width: 200px;
   max-height: min(340px, 55vh);

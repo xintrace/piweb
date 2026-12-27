@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { gitBranches, type GitBranches } from "../api";
+import { chooseDirectory, gitBranches, type GitBranches } from "../api";
 import { isCoarsePointer } from "../appHelpers";
 import { CloseIcon, FolderIcon, GitBranchIcon } from "./Icons";
 import { useT } from "../i18n";
@@ -56,8 +56,20 @@ export function DirPicker({
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [kw, setKw] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [newPath, setNewPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   usePopover(open, setOpen, wrapRef);
+
+  useEffect(() => {
+    if (!open) {
+      setAdding(false);
+      setNewPath("");
+      setError(null);
+    }
+  }, [open]);
 
   const allDirs = useMemo(() => {
     const seen = new Set<string>();
@@ -81,6 +93,19 @@ export function DirPicker({
     onSelect(clean);
     setOpen(false);
     setKw("");
+  }
+
+  async function browseNative() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await chooseDirectory();
+      if (!res.cancelled && res.path) choosePath(res.path);
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -146,6 +171,48 @@ export function DirPicker({
               <div className="model-empty">{tr("没有匹配目录，可输入完整路径")}</div>
             )}
           </div>
+          {adding ? (
+            <div className="dir-add-inline">
+              <input
+                className="dir-add-input"
+                autoFocus={!isCoarsePointer()}
+                value={newPath}
+                spellCheck={false}
+                onChange={(e) => setNewPath(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const t = newPath.trim();
+                    if (t) choosePath(t);
+                  } else if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setAdding(false);
+                  }
+                }}
+                placeholder={tr("输入目录路径，如 ~/code/project")}
+              />
+              <div className="dir-add-actions">
+                <button
+                  className="dir-add-mini primary"
+                  disabled={!newPath.trim()}
+                  onClick={() => {
+                    const t = newPath.trim();
+                    if (t) choosePath(t);
+                  }}
+                >
+                  {tr("添加")}
+                </button>
+                <button className="dir-add-mini" disabled={busy} onClick={() => void browseNative()}>
+                  {busy ? tr("选择中…") : tr("浏览…")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button className="dir-add" onClick={() => { setAdding(true); setError(null); }}>
+              {tr("＋ 添加新目录")}
+            </button>
+          )}
+          {error && <div className="model-empty">{error}</div>}
         </div>
       )}
     </div>

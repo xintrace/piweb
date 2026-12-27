@@ -322,6 +322,8 @@ export const EN: Record<string, string> = {
   "没有匹配目录，可输入完整路径": "No matching directories. Enter a full path",
   "选择中…": "Selecting…",
   "浏览…": "Browse…",
+  "＋ 添加新目录": "+ Add new directory",
+  "输入目录路径，如 ~/code/project": "Enter a directory path, e.g. ~/code/project",
   "将在发送时切到分支：{branch}": "Will switch to branch on send: {branch}",
   "当前分支：{current}（点击切换或新建）": "Current branch: {current} (click to switch or create)",
   "选择分支": "Choose branch",
