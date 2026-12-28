@@ -363,25 +363,62 @@ export interface NewSessionDefaults {
   thinkingLevel: string;
 }
 
+interface NewSessionDefaultsEntry {
+  model: string;
+  thinkingLevel: string;
+}
+
+/** 最多保留的目录条目数，超出时丢弃最久未使用的目录 */
+const MAX_NEW_SESSION_DEFAULTS = 50;
+
 function isNewSessionDefaults(value: unknown): value is NewSessionDefaults {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Partial<NewSessionDefaults>;
   return typeof v.cwd === "string" && typeof v.model === "string" && typeof v.thinkingLevel === "string";
 }
 
-/** 读取同目录上次校准的新会话默认值，用于新会话打开时的即时显示（后台会用真实状态覆盖） */
+function isDefaultsEntry(value: unknown): value is NewSessionDefaultsEntry {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Partial<NewSessionDefaultsEntry>;
+  return typeof v.model === "string" && typeof v.thinkingLevel === "string";
+}
+
+/** 读取按 cwd 存储的默认值表；兼容旧的单条 { cwd, model, thinkingLevel } 格式 */
+function readDefaultsMap(): Record<string, NewSessionDefaultsEntry> {
+  const raw = readPref(STATION_KEYS.newSessionDefaults);
+  if (!raw) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (isNewSessionDefaults(parsed)) {
+    return { [parsed.cwd]: { model: parsed.model, thinkingLevel: parsed.thinkingLevel } };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+  const map: Record<string, NewSessionDefaultsEntry> = {};
+  for (const [cwd, entry] of Object.entries(parsed)) {
+    if (isDefaultsEntry(entry)) map[cwd] = { model: entry.model, thinkingLevel: entry.thinkingLevel };
+  }
+  return map;
+}
+
+/** 读取该目录上次校准的新会话默认值，用于新会话打开时的即时显示（后台会用真实状态覆盖） */
 export function loadNewSessionDefaults(cwd: string): NewSessionDefaults | null {
   if (!cwd) return null;
-  const v = readJsonPref<NewSessionDefaults | null>(
-    STATION_KEYS.newSessionDefaults,
-    null,
-    (x): x is NewSessionDefaults | null => x === null || isNewSessionDefaults(x),
-  );
-  if (!v || v.cwd !== cwd || !v.model) return null;
-  return v;
+  const entry = readDefaultsMap()[cwd];
+  if (!entry || !entry.model) return null;
+  return { cwd, model: entry.model, thinkingLevel: entry.thinkingLevel };
 }
 
 export function saveNewSessionDefaults(v: NewSessionDefaults): void {
   if (!v.cwd || !v.model) return;
-  writePref(STATION_KEYS.newSessionDefaults, JSON.stringify(v));
+  const map = readDefaultsMap();
+  // 重新插入让最近使用的目录排在最后，超出上限时先淘汰最久未使用的
+  delete map[v.cwd];
+  map[v.cwd] = { model: v.model, thinkingLevel: v.thinkingLevel };
+  const keys = Object.keys(map);
+  for (let i = 0; i < keys.length - MAX_NEW_SESSION_DEFAULTS; i += 1) delete map[keys[i]!];
+  writePref(STATION_KEYS.newSessionDefaults, JSON.stringify(map));
 }

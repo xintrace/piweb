@@ -7,13 +7,19 @@ export function isSessionInProgress(s: SessionSummary): boolean {
 
 /**
  * 合并视图排序（不区分项目）：
- * 进行中的会话全部排在最前，其余按最近更新时间（mtime）降序；同组内同样按时间降序。
+ * 进行中的会话全部排在最前，组内保持输入顺序（运行中的会话 mtime 会随流式输出
+ * 持续变化，按 mtime 重排会导致列表上下跳动）；其余按最近更新时间（mtime）降序。
  */
 export function sortMergedSessions(list: SessionSummary[]): SessionSummary[] {
+  const inputOrder = new Map<SessionSummary, number>();
+  list.forEach((s, i) => {
+    inputOrder.set(s, i);
+  });
   return [...list].sort((a, b) => {
     const pa = isSessionInProgress(a) ? 1 : 0;
     const pb = isSessionInProgress(b) ? 1 : 0;
     if (pa !== pb) return pb - pa;
+    if (pa === 1) return (inputOrder.get(a) ?? 0) - (inputOrder.get(b) ?? 0);
     return b.mtime - a.mtime;
   });
 }

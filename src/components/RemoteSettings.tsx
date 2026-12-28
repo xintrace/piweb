@@ -145,13 +145,20 @@ export function RemoteSettings({ initialSessionFile = null }: RemoteSettingsProp
     };
   }, [grantBoxOpen, isRemoteOnline, issueGrant]);
 
-  const loadDevices = useCallback(async () => {
+  const loadDevices = useCallback(async (minSpinMs = 0) => {
+    const startedAt = Date.now();
     setDevState((prev) => ({ ...prev, loading: true, error: null }));
+    // 请求过快时也要让刷新图标转够最短时长，避免用户看不到任何反馈
+    const settle = async (patch: Partial<{ error: string | null; list: RemoteDeviceItem[] }>) => {
+      const remain = minSpinMs - (Date.now() - startedAt);
+      if (remain > 0) await new Promise((resolve) => window.setTimeout(resolve, remain));
+      setDevState((prev) => ({ ...prev, ...patch, loading: false }));
+    };
     try {
       const { devices } = await fetchRemoteDevices();
-      setDevState({ loading: false, error: null, list: devices });
+      await settle({ error: null, list: devices });
     } catch (err) {
-      setDevState((prev) => ({ ...prev, loading: false, error: err instanceof Error ? err.message : String(err) }));
+      await settle({ error: err instanceof Error ? err.message : String(err) });
     }
   }, []);
 
@@ -801,7 +808,12 @@ export function RemoteSettings({ initialSessionFile = null }: RemoteSettingsProp
         <section className="rmc-card">
           <div className="rmc-card-head">
             <div className="rmc-card-title"><GlobeIcon size={15} /><span>{tr("共享给我的设备（我去控制别人）")}</span></div>
-            <button type="button" className="set-mini-btn rmc-refresh-btn" disabled={devState.loading} onClick={() => void loadDevices()}>
+            <button
+              type="button"
+              className={`set-mini-btn rmc-refresh-btn${devState.loading ? " spinning" : ""}`}
+              disabled={devState.loading}
+              onClick={() => void loadDevices(500)}
+            >
               <RefreshIcon size={12} />{tr("刷新")}
             </button>
           </div>

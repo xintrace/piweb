@@ -36,6 +36,7 @@ import { useLang, useT } from "../i18n";
 import { SideLoading } from "./SideLoading";
 import { AccountFooter } from "./AccountFooter";
 import { groupMergedSessions, sortMergedSessions } from "../sessionView";
+import { isDraftId } from "../appHelpers";
 
 interface SidebarProps {
   sessions: SessionSummary[];
@@ -1502,6 +1503,7 @@ export function Sidebar({
       )}
       {pendingDelete && (() => {
         const allArchived = pendingDelete.every((s) => s.archived);
+        const allDrafts = pendingDelete.every((s) => isDraftId(s.id));
         return (
         <div
           className="confirm-backdrop"
@@ -1513,17 +1515,25 @@ export function Sidebar({
           <div className="confirm-box" role="alertdialog" aria-modal="true" aria-label={tr("删除会话")}>
             <div className="confirm-title">
               {pendingDelete.length > 1
-                ? allArchived
-                  ? tr("删除 {n} 个归档会话？", { n: pendingDelete.length })
-                  : tr("删除 {n} 个会话？", { n: pendingDelete.length })
-                : allArchived
-                  ? tr("删除这个归档会话？")
-                  : tr("删除这个会话？")}
+                ? allDrafts
+                  ? tr("删除 {n} 个新会话？", { n: pendingDelete.length })
+                  : allArchived
+                    ? tr("删除 {n} 个归档会话？", { n: pendingDelete.length })
+                    : tr("删除 {n} 个会话？", { n: pendingDelete.length })
+                : allDrafts
+                  ? tr("删除这个新会话？")
+                  : allArchived
+                    ? tr("删除这个归档会话？")
+                    : tr("删除这个会话？")}
             </div>
             <div className="confirm-desc">
-              {pendingDelete.length === 1
-                ? tr("「{name}」的会话文件将被永久删除，无法恢复。", { name: pendingDelete[0].name })
-                : tr("{n} 个会话文件将被永久删除，无法恢复。", { n: pendingDelete.length })}
+              {allDrafts
+                ? pendingDelete.length === 1
+                  ? tr("「{name}」尚未发送消息，删除后将直接丢弃该草稿，无法恢复。", { name: pendingDelete[0].name })
+                  : tr("{n} 个尚未发送消息的新会话草稿将被丢弃，无法恢复。", { n: pendingDelete.length })
+                : pendingDelete.length === 1
+                  ? tr("「{name}」的会话文件将被永久删除，无法恢复。", { name: pendingDelete[0].name })
+                  : tr("{n} 个会话文件将被永久删除，无法恢复。", { n: pendingDelete.length })}
             </div>
             <div className="confirm-actions">
               <button type="button" className="confirm-btn" onClick={() => setPendingDelete(null)}>

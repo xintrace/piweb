@@ -101,6 +101,22 @@ test("merged session sort: 进行中会话置顶，其余按时间逆序", () =>
   assert.deepEqual(input.map((s) => s.id), snapshot);
 });
 
+test("merged session sort: 进行中会话保持输入顺序，不随 mtime 变化跳动", () => {
+  const input = [
+    session("run-a", 100, { running: true }),
+    session("run-b", 200, { running: true }),
+    session("wait", 50, { needsInput: true }),
+  ];
+  assert.deepEqual(sortMergedSessions(input).map((s) => s.id), ["run-a", "run-b", "wait"]);
+  // 流式输出更新 mtime 后顺序仍稳定
+  const updated = [
+    session("run-a", 999, { running: true }),
+    session("run-b", 300, { running: true }),
+    session("wait", 800, { needsInput: true }),
+  ];
+  assert.deepEqual(sortMergedSessions(updated).map((s) => s.id), ["run-a", "run-b", "wait"]);
+});
+
 test("merged session group: 按日期分组标题（今天/昨天/星期/日期）", () => {
   const now = new Date(2026, 11, 28, 12, 0, 0).getTime();
   const at = (y, m, d, h = 9) => new Date(y, m - 1, d, h).getTime();

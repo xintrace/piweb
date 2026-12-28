@@ -431,6 +431,8 @@ export const EN: Record<string, string> = {
   "删除会话（永久删除会话文件）": "Delete session (permanently removes session file)",
   "删除这个归档会话？": "Delete this archived session?",
   "删除 {n} 个归档会话？": "Delete {n} archived sessions?",
+  "删除这个新会话？": "Delete this new session?",
+  "删除 {n} 个新会话？": "Delete {n} new sessions?",
   "删除这个会话？": "Delete this session?",
   "删除 {n} 个会话？": "Delete {n} sessions?",
   "批量管理会话": "Batch manage sessions",
@@ -462,6 +464,8 @@ export const EN: Record<string, string> = {
   "已删除 {n} 个会话": "Deleted {n} sessions",
   "「{name}」的会话文件将被永久删除，无法恢复。": "The session file “{name}” will be permanently deleted and cannot be recovered.",
   "{n} 个会话文件将被永久删除，无法恢复。": "The {n} session files will be permanently deleted and cannot be recovered.",
+  "「{name}」尚未发送消息，删除后将直接丢弃该草稿，无法恢复。": "“{name}” has not sent any messages yet; deleting it discards the draft permanently.",
+  "{n} 个尚未发送消息的新会话草稿将被丢弃，无法恢复。": "{n} unsent new-session drafts will be discarded permanently.",
   "有 {n} 个会话删除失败": "Failed to delete {n} sessions",
   "删除失败：{error}": "Delete failed: {error}",
 

@@ -6,7 +6,7 @@ const user = { kind: "user", text: "请运行工具", timestamp: "2026-12-24T00:
 const assistant = (output, fields = {}) => ({ kind: "assistant", parts: [], usage: { input: 10, output }, ...fields });
 const afterTool = "2026-12-24T00:01:00Z";
 
-test("主速度按各条请求的解码窗口计算并取中位数（与 magpie 同口径）", () => {
+test("主速度按各条请求的解码窗口加权计算", () => {
   const stats = collectRoundStats([
     user,
     assistant(100, { timestamp: "2026-12-24T00:00:10Z", durationMs: 10_000, ttftMs: 9_000, decodeMs: 1_000 }),
@@ -20,14 +20,22 @@ test("主速度按各条请求的解码窗口计算并取中位数（与 magpie 
   assert.ok(Math.abs((stats.avgTps ?? 0) - 400 / 12) < 0.001);
 });
 
-test("多条可信请求取各自速度的中位数，而不是总 tokens 除以总时间", () => {
+test("多条可信请求按输出/解码时间加权，避免个别样本带偏整轮速度", () => {
   const stats = collectRoundStats([
     user,
     assistant(100, { timestamp: "2026-12-24T00:00:10Z", durationMs: 2_000, ttftMs: 1_000, decodeMs: 1_000 }),
     assistant(200, { timestamp: afterTool, durationMs: 2_000, ttftMs: 1_000, decodeMs: 1_000 }),
     assistant(900, { timestamp: afterTool, durationMs: 2_000, ttftMs: 1_000, decodeMs: 1_000 }),
   ]);
-  assert.equal(stats.outputTps, 200);
+  assert.equal(stats.outputTps, 400);
+});
+
+test("短回复首 token 等待超过解码窗口（held burst）时不显示虚高速度", () => {
+  const stats = collectRoundStats([
+    user,
+    assistant(138, { timestamp: afterTool, durationMs: 1_428, ttftMs: 1_263, decodeMs: 165 }),
+  ]);
+  assert.equal(stats.outputTps, null);
 });
 
 test("缺少 decodeMs 时可由请求耗时减首 token 延迟得到解码窗口", () => {
@@ -64,7 +72,7 @@ test("解码窗口过短（<100ms）不显示纯解码速度，含首 token 平�
   assert.equal(stats.avgTps, 400);
 });
 
-test("held burst（窗口不足 1s 且等待超过窗口 4 倍）不参与速度统计", () => {
+test("held burst（窗口不足 1s 且等待超过解码窗口本身）不参与速度统计", () => {
   const burst = collectRoundStats([
     user,
     assistant(300, { timestamp: afterTool, durationMs: 3_500, ttftMs: 3_000, decodeMs: 500 }),

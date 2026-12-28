@@ -1305,6 +1305,9 @@ export function App() {
   // 切回一个正在运行的会话时恢复运行态（显示中断按钮与运行提示）
   function restoreLive(s: SessionSummary) {
     if (!s.cwd || !s.file) return;
+    // 先用会话摘要里已记录的模型/思考强度即时占位，等 rpcLive 返回后再校准，避免切换时短暂空白
+    if (s.model) setStateModel(s.model);
+    if (s.thinkingLevel) setThinkingLevel(s.thinkingLevel);
     // 先用本地缓存立即回显，避免等接口往返期间排队卡片闪空
     const cachedNow = queueCacheRef.current.get(s.file);
     if (cachedNow && cachedNow.length > 0) applyQueue(cachedNow);
@@ -1512,7 +1515,10 @@ export function App() {
   function unarchiveSessions(ids: string[]) {
     if (ids.length === 0) return;
     setArchivedLocal(ids, false);
-    void Promise.all(ids.map((id) => setSessionArchived(id, false))).catch(() => {
+    // 草稿只存于本地，不写入服务端归档记录
+    const serverIds = ids.filter((id) => !isDraftId(id));
+    if (serverIds.length === 0) return;
+    void Promise.all(serverIds.map((id) => setSessionArchived(id, false))).catch(() => {
       notify(tr("撤销失败，请重试"), "error");
     });
   }
@@ -1523,13 +1529,19 @@ export function App() {
     const ids = targets.map((s) => s.id);
     const idSet = new Set(ids);
     setArchivedLocal(ids, true);
-    void Promise.all(ids.map((id) => setSessionArchived(id, true))).catch(() => {
-      setArchivedLocal(ids, false);
-      notify(tr("归档失败，请重试"), "error");
-    });
+    // 草稿只存于本地，不写入服务端归档记录
+    const serverIds = ids.filter((id) => !isDraftId(id));
+    if (serverIds.length > 0) {
+      void Promise.all(serverIds.map((id) => setSessionArchived(id, true))).catch(() => {
+        setArchivedLocal(ids, false);
+        notify(tr("归档失败，请重试"), "error");
+      });
+    }
     if (activeRef.current && idSet.has(activeRef.current.id)) {
       // 归档当前打开的会话时，自动切到下一个未归档会话
-      const rest = sessions.filter((x) => !idSet.has(x.id) && !(archivedOverrides[x.id] ?? x.archived));
+      const rest = [...draftsRef.current, ...sessions].filter(
+        (x) => !idSet.has(x.id) && !(archivedOverrides[x.id] ?? x.archived),
+      );
       const next = rest[0];
       if (next) selectSession(next);
       else {
@@ -1553,9 +1565,64 @@ export function App() {
     archiveSessions([s]);
   }
 
+  /** 丢弃本地新会话草稿（尚未发送消息的「新会话」）：关闭 host 并清理本地状态 */
+  function discardDrafts(items: SessionSummary[]) {
+    if (items.length === 0) return;
+    const idSet = new Set(items.map((s) => s.id));
+    for (const d of items) {
+      const hk = hostKeyByDraftIdRef.current.get(d.id);
+      if (hk && !hk.endsWith(".jsonl")) void rpcClose(hk).catch(() => {});
+      hostKeyByDraftIdRef.current.delete(d.id);
+      draftHostPromisesRef.current.delete(d.id);
+      promptedDraftIdsRef.current.delete(d.id);
+      if (d.cwd) writeParkedDraft(d.cwd, "");
+      setInput("", d.id);
+      // 旧版本归档草稿时可能往服务端写过无效 id，顺手清理
+      if (d.archived) void setSessionArchived(d.id, false).catch(() => {});
+    }
+    const dropKeys = <T,>(prev: Record<string, T>): Record<string, T> => {
+      let next: Record<string, T> | null = null;
+      for (const id of idSet) {
+        if (!(id in prev)) continue;
+        next ??= { ...prev };
+        delete next[id];
+      }
+      return next ?? prev;
+    };
+    setImagesBySession(dropKeys);
+    setFilesBySession(dropKeys);
+    setQuotesBySession(dropKeys);
+    setDraftBash(dropKeys);
+    setOutgoing((prev) => prev.filter((o) => !idSet.has(o.sessionId)));
+    setDrafts((prev) => prev.filter((d) => !idSet.has(d.id)));
+    setArchivedOverrides((prev) => {
+      if (!items.some((d) => d.id in prev)) return prev;
+      const next = { ...prev };
+      for (const d of items) delete next[d.id];
+      return next;
+    });
+    if (activeRef.current && idSet.has(activeRef.current.id)) {
+      const rest = [...draftsRef.current, ...sessionsRef.current].filter(
+        (x) => !idSet.has(x.id) && !(archivedOverrides[x.id] ?? x.archived),
+      );
+      const next = rest.find((x) => !isDraftId(x.id)) ?? rest[0];
+      if (next) selectSession(next);
+      else {
+        setActiveId(null);
+        resetLiveState();
+      }
+    }
+  }
+
   async function deleteSessionItems(items: SessionSummary[]) {
-    const ids = items.map((s) => s.id).filter((id) => !isDraftId(id));
-    if (ids.length === 0) return;
+    const draftItems = items.filter((s) => isDraftId(s.id));
+    const realItems = items.filter((s) => !isDraftId(s.id));
+    const ids = realItems.map((s) => s.id);
+    if (draftItems.length > 0) discardDrafts(draftItems);
+    if (ids.length === 0) {
+      if (draftItems.length > 0) notify(tr("已删除 {n} 个会话", { n: draftItems.length }));
+      return;
+    }
     const wasActive = Boolean(activeRef.current && ids.includes(activeRef.current.id));
     setDeletedIds((prev) => new Set([...prev, ...ids]));
     setArchivedOverrides((prev) => {
@@ -2364,10 +2431,10 @@ export function App() {
       if (rec.success === false) throw new Error(String(rec.error ?? tr("分叉失败")));
 
       // 扩展命令内部抛错时 pi 也会返回 handled，必须核对 leafId 确实落在被编辑消息之前，防止误发到原分支末尾
+      // 旧分支已被裁剪，被编辑的 entryId 已不在树中，不能再按 since 查询，改为直接取当前 leafId
       const entriesRes = await rpcCommand(cwd, cur.file, {
         id: `leaf-${Date.now()}`,
         type: "get_entries",
-        since: edit.entryId,
       });
       const leafId = (entriesRes.data as { leafId?: string | null } | undefined)?.leafId ?? null;
       if (entriesRes.success === false || leafId !== expectedLeafId) {
