@@ -248,6 +248,7 @@ export function FileViewer({
   path,
   locate,
   onQuote,
+  reloadTick = 0,
 }: {
   cwd: string;
   path: string;
@@ -255,6 +256,8 @@ export function FileViewer({
   locate?: { line: number; endLine?: number; tick: number } | null;
   /** 框选代码/文本后引用到输入框 */
   onQuote?: (text: string) => void;
+  /** 外部刷新计数：变化时重新读取文件内容与 diff */
+  reloadTick?: number;
 }) {
   const tr = useT();
   const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
@@ -360,7 +363,7 @@ export function FileViewer({
       })
       .catch((e: unknown) => { if (alive) setText(tr("无法读取：{error}", { error: String(e) })); });
     return () => { alive = false; };
-  }, [cwd, path]);
+  }, [cwd, path, reloadTick]);
 
   useEffect(() => {
     if (mode !== "diff") return;
@@ -370,7 +373,7 @@ export function FileViewer({
       .then((d) => { if (alive) setDiff(d); })
       .catch(() => { if (alive) setDiff(""); });
     return () => { alive = false; };
-  }, [cwd, path, mode]);
+  }, [cwd, path, mode, reloadTick]);
 
   const findNeedle = findQuery.trim();
   const findLower = findNeedle.toLowerCase();

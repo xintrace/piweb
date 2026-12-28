@@ -14,6 +14,7 @@ import {
   LayersIcon,
   PanelRightIcon,
   PlusIcon,
+  RefreshIcon,
   TerminalIcon,
   type IconProps,
 } from "./Icons";
@@ -216,6 +217,13 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [diff, setDiff] = useState<string | null>(null);
   const [diffPath, setDiffPath] = useState<string | null>(null);
+  /** 手动刷新进行中（用于旋转图标与禁用按钮） */
+  const [refreshing, setRefreshing] = useState(false);
+  /** 已打开文件查看器的重新加载计数 */
+  const [viewerReloadTick, setViewerReloadTick] = useState(0);
+  const changedFiles = status && status.files && typeof status.files === "object" ? Object.entries(status.files) : [];
+  /** 当前 diff 目标：未手选文件时默认展示第一个变更文件 */
+  const currentDiffFile = diffPath ?? (changedFiles[0]?.[0] ?? null);
   /** 打开的文件标签页（按打开顺序），可同时打开多个文件 */
   const [fileTabs, setFileTabs] = useState<PanelFileTab[]>([]);
   /** 当前激活的标签页 id；null 表示正在查看文件列表 */
@@ -360,11 +368,12 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
     };
   }, [cwd]);
 
-  // diff 内容
+  // diff 内容（未手选文件时默认加载第一个变更文件）
   useEffect(() => {
-    if (!cwd || tab !== "diff" || !diffPath) return;
+    if (!cwd || tab !== "diff" || !currentDiffFile) return;
     let alive = true;
-    gitDiff(cwd, diffPath)
+    setDiff(null);
+    gitDiff(cwd, currentDiffFile)
       .then((d) => {
         if (alive) setDiff(d);
       })
@@ -374,7 +383,7 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
     return () => {
       alive = false;
     };
-  }, [cwd, tab, diffPath]);
+  }, [cwd, tab, currentDiffFile]);
 
   function startResize(e: React.PointerEvent) {
     if (e.button !== 0) return;
@@ -423,6 +432,50 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
     openFile(path, null, null);
   }
 
+  /** 手动刷新文件列表、git 状态、当前 diff 并重新加载已打开的文件查看器 */
+  async function refreshPanel() {
+    if (!cwd || refreshing) return;
+    setRefreshing(true);
+    const startedAt = Date.now();
+    try {
+      const results = await Promise.allSettled([fsList(cwd, dir), gitStatus(cwd)]);
+      const listResult = results[0];
+      const statusResult = results[1];
+      if (listResult.status === "fulfilled") {
+        setEntries(listResult.value);
+        setFsError(null);
+      } else {
+        setEntries([]);
+        setFsError(String(listResult.reason));
+      }
+      const nextStatus = statusResult.status === "fulfilled" ? statusResult.value : null;
+      setStatus(nextStatus);
+      const nextFiles = nextStatus && nextStatus.files && typeof nextStatus.files === "object" ? Object.keys(nextStatus.files) : [];
+      // 原 diff 目标已不在变更列表中时回退，改由默认第一个变更文件接替
+      const nextDiffPath = diffPath && nextFiles.includes(diffPath) ? diffPath : null;
+      if (nextDiffPath !== diffPath) setDiffPath(nextDiffPath);
+      if (tab === "diff") {
+        const targetDiff = nextDiffPath ?? nextFiles[0] ?? null;
+        if (targetDiff) {
+          setDiff(null);
+          try {
+            setDiff(await gitDiff(cwd, targetDiff));
+          } catch {
+            setDiff("");
+          }
+        } else {
+          setDiff(null);
+        }
+      }
+      setViewerReloadTick((v) => v + 1);
+      // 本地请求过快时至少保留可见的旋转反馈，避免点击后"只闪一下"
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 400) await new Promise((resolve) => setTimeout(resolve, 400 - elapsed));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   function closeTab(key: string) {
     const result = closeFileTab(fileTabs, activeKey, key);
     setFileTabs(result.tabs);
@@ -437,8 +490,6 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
   const viewerBase = activeTab ? tabBase(activeTab) : cwd;
 
   const parentDir = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
-  const changedFiles = status && status.files && typeof status.files === "object" ? Object.entries(status.files) : [];
-  const currentDiffFile = diffPath ?? (changedFiles[0]?.[0] ?? null);
 
   return (
     <aside
@@ -492,6 +543,18 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
             );
           })}
         </div>
+        {(tab === "files" || tab === "diff") && (
+          <button
+            type="button"
+            className="icon-btn sm panel-menu-btn panel-refresh-btn"
+            aria-label={tr("刷新")}
+            title={tr("刷新")}
+            disabled={!cwd || refreshing}
+            onClick={() => void refreshPanel()}
+          >
+            <RefreshIcon size={14} className={refreshing ? "ctx-spin" : undefined} />
+          </button>
+        )}
         <button
           ref={menuBtnRef}
           type="button"
@@ -588,6 +651,7 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
                     path={activeTab.path}
                     locate={activeTab.locate}
                     onQuote={onQuote}
+                    reloadTick={viewerReloadTick}
                   />
                 </Suspense>
               </div>
