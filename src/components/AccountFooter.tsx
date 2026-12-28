@@ -258,7 +258,7 @@ export function AccountFooter({ onOpenSettings }: AccountFooterProps) {
           aria-expanded={open}
           title={tr("设置 (⌘,)")}
         >
-          <SettingsIcon size={15} />
+          <SettingsIcon size={14} />
           <span className="sb-account-name">{tr("设置")}</span>
           <span className="sb-account-badge">{tr("未登录")}</span>
         </button>

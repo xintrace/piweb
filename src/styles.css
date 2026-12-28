@@ -1882,19 +1882,36 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .sb-archived-head svg { flex: none; }
 
 .sb-archived { flex: none; border-top: 1px solid var(--line-soft); padding-top: 6px; margin-top: 6px; max-height: 40%; display: flex; flex-direction: column; }
-.sb-archived-top { display: flex; align-items: center; gap: 2px; }
+.sb-archived-top { display: flex; align-items: center; gap: 4px; }
 .sb-archived-top .sb-archived-head { flex: 1; min-width: 0; }
-.sb-archived-manage {
-  flex: none; padding: 3px 6px; border-radius: 5px;
-  font-family: var(--font-sans); font-size: calc(11px * var(--ui-scale)); color: var(--muted);
-}
-.sb-archived-manage:hover { background: var(--bg-hover); color: var(--text); }
-.sb-archived-head {
-  display: flex; align-items: center; gap: 4px;
-  padding: 4px 8px; font-family: var(--font-sans); font-size: calc(11px * var(--ui-scale)); color: var(--muted); border-radius: 5px;
+/* 归档行与底部设置行共用行规格：12px / 400 / muted，图标 14px */
+.sb-archived-head,
+.sb-account {
+  font-family: var(--font-sans);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 400;
+  color: var(--muted);
+  transition: background .1s, color .1s;
 }
 .sb-archived-head:hover { background: var(--bg-hover); color: var(--text); }
-.sb-archived-count { margin-left: auto; font-family: var(--font-sans); font-size: calc(11px * var(--ui-scale)); color: var(--faint); }
+.sb-archived-head svg { flex: none; color: var(--muted); }
+/* 行尾徽标：归档「管理」与账户「未登录」统一为轻量小胶囊 */
+.sb-archived-manage,
+.sb-account-badge {
+  flex: none; padding: 0 6px; border-radius: 999px;
+  font-family: var(--font-sans); font-size: calc(11px * var(--ui-scale)); font-weight: 400; line-height: 17px;
+  color: var(--muted); background: var(--bg-hover); white-space: nowrap;
+  transition: background .1s, color .1s;
+}
+.sb-archived-manage:hover { background: var(--bg-selected); color: var(--text); }
+.sb-archived-manage { margin-right: 8px; }
+.sb-archived-head {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 8px; border-radius: 7px;
+}
+.sb-archived-caret { flex: none; display: inline-flex; align-items: center; color: var(--faint); }
+.sb-archived-head:hover .sb-archived-caret { color: var(--muted); }
+.sb-archived-count { margin-left: auto; font-family: var(--font-sans); font-size: calc(11px * var(--ui-scale)); color: var(--faint); font-variant-numeric: tabular-nums; }
 .sb-archived-list { flex: 1 1 auto; overflow-y: auto; min-height: 0; margin-top: 2px; }
 .sb-archived-empty { padding: 4px 10px; font-size: calc(11px * var(--ui-scale)); color: var(--faint); }
 
@@ -1957,7 +1974,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 
 /* 侧栏底部设置入口 */
 .sb-foot { flex: none; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
-.sb-archived + .sb-foot { border-top: 0; padding-top: 2px; }
+.sb-archived + .sb-foot { border-top: 0; padding-top: 2px; margin-top: 0; }
 .sb-settings {
   display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 5px 8px; border-radius: 6px;
@@ -6040,11 +6057,12 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
 .sb-foot-account { position: relative; }
 
 .sb-account {
-  display: flex; align-items: center; gap: 8px; width: 100%;
+  display: flex; align-items: center; gap: 6px; width: 100%;
   padding: 5px 8px; border-radius: 7px; text-align: left;
-  color: var(--text); transition: background .1s;
 }
-.sb-account:hover, .sb-account.open { background: var(--bg-hover); }
+.sb-account:hover, .sb-account.open { background: var(--bg-hover); color: var(--text); }
+/* 已登录账户行保留头像与深色账户名；未登录行沿用归档行的低强调外观 */
+.sb-account:has(.sb-account-av) { gap: 8px; color: var(--text); }
 .sb-account svg { color: var(--muted); flex: none; }
 .sb-account-av {
   width: 26px; height: 26px; border-radius: 50%; flex: none;
@@ -6052,10 +6070,11 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
   background: var(--blue-soft); color: var(--blue); font-size: calc(12px * var(--ui-scale)); font-weight: 650;
 }
 .sb-account-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-.sb-account-name { font-size: calc(12px * var(--ui-scale)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-account-name { font-size: calc(12px * var(--ui-scale)); font-weight: 400; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-account:has(.sb-account-av) .sb-account-name { font-weight: 600; }
 .sb-account-sub { font-size: calc(10.5px * var(--ui-scale)); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-account-sub.green { color: var(--green); }
-.sb-account-badge { margin-left: auto; font-size: calc(10px * var(--ui-scale)); color: var(--muted); background: var(--bg-selected); padding: 1px 6px; border-radius: 4px; flex: none; }
+.sb-account-badge { margin-left: auto; }
 .sb-account-caret { color: var(--faint); transition: transform .12s; }
 .sb-account-caret.open { transform: rotate(180deg); }
 
