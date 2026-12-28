@@ -6,6 +6,7 @@ import type { SessionSummary } from "../types";
 import { searchSessions, type SessionSearchResult } from "../api";
 import {
   ArchiveIcon,
+  CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -17,23 +18,31 @@ import {
   FolderIcon,
   FolderMinusIcon,
   FolderOpenIcon,
+  FolderTreeIcon,
   ListIcon,
   MoreIcon,
   NewChatIcon,
   PanelLeftIcon,
   PencilIcon,
+  PinIcon,
+  PinOffIcon,
   PlusIcon,
   RestoreIcon,
   SearchIcon,
   TrashIcon,
   WandSparklesIcon,
 } from "./Icons";
-import { useT } from "../i18n";
+import { useLang, useT } from "../i18n";
 import { SideLoading } from "./SideLoading";
 import { AccountFooter } from "./AccountFooter";
+import { groupMergedSessions, sortMergedSessions } from "../sessionView";
 
 interface SidebarProps {
   sessions: SessionSummary[];
+  /** 侧边栏会话视图：按项目分组或按日期分组（在设置与搜索旁按钮切换） */
+  sessionView: SessionListView;
+  /** 切换会话视图（持久化由 App 的界面偏好层负责） */
+  onSetSessionView: (view: SessionListView) => void;
   /** 草稿落盘后旧草稿 id -> 真实会话 id，用于让真实会话继承草稿原位置 */
   sessionIdAliases?: ReadonlyMap<string, string>;
   /** 每次对话发送时更新（seq 递增），触发当前会话移到未归档列表最前 */
@@ -101,7 +110,13 @@ function roleLabel(role: string, tr: (zh: string) => string): string {
   }
 }
 
-import { STATION_KEYS } from "../stationPrefs";
+import {
+  STATION_KEYS,
+  loadPinnedProjects,
+  savePinnedProjects,
+  sortProjectKeys,
+  type SessionListView,
+} from "../stationPrefs";
 
 const COLLAPSE_KEY = STATION_KEYS.collapsedProjects;
 const ORDER_KEY = STATION_KEYS.projectOrder;
@@ -148,6 +163,8 @@ function fmtTokenShort(n: number): string {
 
 export function Sidebar({
   sessions,
+  sessionView,
+  onSetSessionView,
   sessionIdAliases,
   bumpSession,
   activeId,
@@ -171,6 +188,7 @@ export function Sidebar({
   onJumpToMatch,
 }: SidebarProps) {
   const tr = useT();
+  const lang = useLang();
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
@@ -188,6 +206,9 @@ export function Sidebar({
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string>>(() => new Set());
   const [pendingDelete, setPendingDelete] = useState<SessionSummary[] | null>(null);
   const [projectOrder, setProjectOrder] = useState<string[]>(loadProjectOrder);
+  /** 置顶项目：始终排在项目列表最前 */
+  const [pinnedProjects, setPinnedProjects] = useState<string[]>(loadPinnedProjects);
+  const [mergedLimit, setMergedLimit] = useState(SESSION_PAGE_SIZE);
   const [dragCwd, setDragCwd] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ s: SessionSummary; x: number; y: number } | null>(null);
   const [projectMenu, setProjectMenu] = useState<{ cwd: string; x: number; y: number } | null>(null);
@@ -202,6 +223,10 @@ export function Sidebar({
   useEffect(() => {
     try { localStorage.setItem(REMOVED_KEY, JSON.stringify(removedProjects)); } catch { /* 本地存储不可用时忽略 */ }
   }, [removedProjects]);
+
+  useEffect(() => {
+    savePinnedProjects(pinnedProjects);
+  }, [pinnedProjects]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -253,6 +278,14 @@ export function Sidebar({
     setSelectMode(false);
     setSelectedIds(new Set());
   }, [archivedProjectFilter]);
+
+  // 切到合并视图时退出仅适用于项目分组的交互状态
+  useEffect(() => {
+    if (sessionView !== "merged") return;
+    setBulkProject(null);
+    setBulkSelectedIds(new Set());
+    setProjectMenu(null);
+  }, [sessionView]);
 
   // 项目会话变化时清理选中项；该项目已无未归档会话则退出批量模式
   useEffect(() => {
@@ -335,8 +368,9 @@ export function Sidebar({
   const matches = (s: SessionSummary) =>
     !kw || s.name.toLowerCase().includes(kw) || (s.cwd ?? "").toLowerCase().includes(kw);
 
-  // 按项目分组（未归档）；默认目录即使没有会话也置顶显示为一个可选项目；已移除的项目不显示
+  // 按项目分组（未归档）；默认目录即使没有会话也显示为一个可选项目；已移除的项目不显示
   const removedSet = new Set(removedProjects);
+  const pinnedSet = new Set(pinnedProjects);
   const groups = new Map<string, SessionSummary[]>();
   if (defaultProjectCwd && !kw && !removedSet.has(defaultProjectCwd)) groups.set(defaultProjectCwd, []);
   for (const s of activeSessions) {
@@ -352,19 +386,16 @@ export function Sidebar({
     return sessions.filter((s) => s.archived).length === 0;
   }
 
-  // 自定义排序：order 中的目录优先按其顺序排列，未排过的按最近会话活跃顺序排在后面
+  // 自定义排序：置顶项目优先，组内按 order 顺序排列，未排过的按最近会话活跃顺序排在后面
   const orderedEntries: [string, SessionSummary[]][] = (() => {
     const entries = [...groups.entries()];
-    if (projectOrder.length === 0) return entries;
-    const idx = new Map(projectOrder.map((k, i) => [k, i]));
-    return entries.sort((a, b) => {
-      const ia = idx.get(a[0]);
-      const ib = idx.get(b[0]);
-      if (ia !== undefined && ib !== undefined) return ia - ib;
-      if (ia !== undefined) return -1;
-      if (ib !== undefined) return 1;
-      return 0;
-    });
+    if (projectOrder.length === 0 && pinnedProjects.length === 0) return entries;
+    const byKey = new Map(entries);
+    return sortProjectKeys(
+      entries.map(([key]) => key),
+      projectOrder,
+      pinnedProjects,
+    ).map((key) => [key, byKey.get(key)!] as [string, SessionSummary[]]);
   })();
 
   function onDropProject(targetCwd: string, pos: "before" | "after") {
@@ -377,26 +408,21 @@ export function Sidebar({
     const allKeys: string[] = [];
     for (const s of activeSessions) {
       const k = s.cwd ?? s.file;
-      if (!allKeys.includes(k)) allKeys.push(k);
+      if (!removedSet.has(k) && !allKeys.includes(k)) allKeys.push(k);
     }
-    const idxOf = new Map(projectOrder.map((k, i) => [k, i]));
-    allKeys.sort((a, b) => {
-      const ia = idxOf.get(a);
-      const ib = idxOf.get(b);
-      if (ia !== undefined && ib !== undefined) return ia - ib;
-      if (ia !== undefined) return -1;
-      if (ib !== undefined) return 1;
-      return 0;
-    });
-    const from = allKeys.indexOf(source);
+    if (defaultProjectCwd && !removedSet.has(defaultProjectCwd) && !allKeys.includes(defaultProjectCwd)) {
+      allKeys.push(defaultProjectCwd);
+    }
+    const orderedKeys = sortProjectKeys(allKeys, projectOrder, pinnedProjects);
+    const from = orderedKeys.indexOf(source);
     if (from === -1) return;
-    allKeys.splice(from, 1);
-    let to = allKeys.indexOf(targetCwd);
-    if (to === -1) to = allKeys.length;
+    orderedKeys.splice(from, 1);
+    let to = orderedKeys.indexOf(targetCwd);
+    if (to === -1) to = orderedKeys.length;
     if (pos === "after") to += 1;
-    allKeys.splice(to, 0, source);
-    setProjectOrder(allKeys);
-    try { localStorage.setItem(ORDER_KEY, JSON.stringify(allKeys)); } catch { /* 本地存储不可用时忽略 */ }
+    orderedKeys.splice(to, 0, source);
+    setProjectOrder(orderedKeys);
+    try { localStorage.setItem(ORDER_KEY, JSON.stringify(orderedKeys)); } catch { /* 本地存储不可用时忽略 */ }
   }
 
   const [searchResults, setSearchResults] = useState<SessionSearchResult[]>([]);
@@ -431,6 +457,8 @@ export function Sidebar({
   }, [query]);
 
   const filteredArchived = shownArchived.filter(matches);
+  // 合并视图：不区分项目（忽略项目移除与置顶），按时间排序，进行中的会话置顶
+  const mergedSessions = sortMergedSessions(activeSessions.filter(matches));
   const visibleArchivedIds = filteredArchived.map((s) => s.id);
   const allVisibleSelected =
     visibleArchivedIds.length > 0 && visibleArchivedIds.every((id) => selectedIds.has(id));
@@ -510,6 +538,11 @@ export function Sidebar({
 
   function toggleProject(key: string) {
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  /** 置顶 / 取消置顶项目 */
+  function togglePinProject(key: string) {
+    setPinnedProjects((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   }
 
   /** 折叠所有项目分组 */
@@ -731,6 +764,20 @@ export function Sidebar({
           <span className="plus"><NewChatIcon /></span>
           {tr("新会话")}
         </button>
+        <button
+          type="button"
+          className="icon-btn sb-view-toggle"
+          aria-label={tr("切换会话视图")}
+          aria-pressed={sessionView === "merged"}
+          title={
+            sessionView === "merged"
+              ? tr("当前按日期分组，点击切换为按项目分组")
+              : tr("当前按项目分组，点击切换为按日期分组")
+          }
+          onClick={() => onSetSessionView(sessionView === "merged" ? "project" : "merged")}
+        >
+          {sessionView === "merged" ? <CalendarIcon size={15} /> : <FolderTreeIcon size={15} />}
+        </button>
         {!searchOpen && !query && (
           <button
             type="button"
@@ -794,9 +841,10 @@ export function Sidebar({
       )}
 
       <div className="list">
-        {orderedEntries.map(([cwd, list]) => {
+        {sessionView === "project" && orderedEntries.map(([cwd, list]) => {
           const project = projectOf(cwd);
           const isCollapsed = !kw && Boolean(collapsed[cwd]);
+          const isPinned = pinnedSet.has(cwd);
           const bulkMode = bulkProject === cwd;
             let dropClass = "";
             if (dropTarget?.cwd === cwd) {
@@ -823,7 +871,7 @@ export function Sidebar({
               }}
             >
               <div
-                className={`repo ${isCollapsed ? "collapsed" : ""} ${dragCwd === cwd ? "dragging" : ""}`}
+                className={`repo ${isCollapsed ? "collapsed" : ""} ${dragCwd === cwd ? "dragging" : ""} ${isPinned ? "pinned" : ""}`}
                 role="group"
                 draggable
                 title={`${cwd}${isCollapsed ? tr("（已收起，点击展开）") : tr("（点击收起，按住可拖动排序）")}`}
@@ -850,6 +898,11 @@ export function Sidebar({
                   <span className={`repo-folder ${isCollapsed ? "collapsed" : ""}`}>
                     {isCollapsed ? <FolderIcon size={14} /> : <FolderOpenIcon size={14} />}
                   </span>
+                  {isPinned && (
+                    <span className="repo-pin" title={tr("已置顶")}>
+                      <PinIcon size={12} />
+                    </span>
+                  )}
                   <span className="repo-name">{tr(project)}</span>
                 </button>
                 <button
@@ -965,14 +1018,55 @@ export function Sidebar({
             </div>
           );
         })}
+        {sessionView === "merged" && (() => {
+          const limit = kw ? mergedSessions.length : mergedLimit;
+          const visible = mergedSessions.slice(0, limit);
+          const dayGroups = groupMergedSessions(visible, Date.now(), lang);
+          return (
+            <>
+              {dayGroups.map((group) => (
+                <div key={group.key} className="project-group merged-group" role="group">
+                  <div className="sb-date-label">{group.label}</div>
+                  {group.sessions.map((s) => renderSessionRow(s, false))}
+                </div>
+              ))}
+              {!kw && mergedSessions.length > SESSION_PAGE_SIZE && (
+                <div className="session-pager">
+                  {mergedSessions.length > limit && (
+                    <button
+                      type="button"
+                      className="session-pager-btn"
+                      onClick={() => setMergedLimit(limit + SESSION_PAGE_SIZE)}
+                    >
+                      {tr("加载更多")}（{mergedSessions.length - limit}）
+                    </button>
+                  )}
+                  {limit > SESSION_PAGE_SIZE && (
+                    <button
+                      type="button"
+                      className="session-pager-btn"
+                      onClick={() => setMergedLimit(SESSION_PAGE_SIZE)}
+                    >
+                      {tr("收起")}
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          );
+        })()}
         {activeSessions.length === 0 && !kw && !sessionsLoading && <div className="repo">{tr("暂无会话")}</div>}
         {activeSessions.length === 0 && !kw && sessionsLoading && <div className="repo">{tr("加载中…")}</div>}
-        {activeSessions.length > 0 && !kw && !sessionsLoading && orderedEntries.length === 0 && (
-          <div className="repo">{tr("所有项目已移除")}</div>
-        )}
-        {kw && groups.size === 0 && filteredArchived.length === 0 && (
-          <div className="repo">{tr("没有匹配的会话")}</div>
-        )}
+        {activeSessions.length > 0 &&
+          !kw &&
+          !sessionsLoading &&
+          sessionView === "project" &&
+          orderedEntries.length === 0 && (
+            <div className="repo">{tr("所有项目已移除")}</div>
+          )}
+        {kw &&
+          (sessionView === "merged" ? mergedSessions.length === 0 : groups.size === 0) &&
+          filteredArchived.length === 0 && <div className="repo">{tr("没有匹配的会话")}</div>}
       </div>
 
       {kw && (searching || searchResults.length > 0) && (
@@ -1140,10 +1234,23 @@ export function Sidebar({
             role="menu"
             style={{
               left: Math.max(8, Math.min(projectMenu.x - 160, window.innerWidth - 168)),
-              top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 430)),
+              top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 470)),
             }}
             onMouseDown={(e) => e.stopPropagation()}
           >
+            <button
+              type="button"
+              className="ctx-menu-item"
+              role="menuitem"
+              onClick={() => {
+                closeProjectMenu();
+                togglePinProject(cwd);
+              }}
+            >
+              {pinnedSet.has(cwd) ? <PinOffIcon size={14} /> : <PinIcon size={14} />}
+              {pinnedSet.has(cwd) ? tr("取消置顶") : tr("置顶项目")}
+            </button>
+            <div className="ctx-menu-sep" />
             <button
               type="button"
               className="ctx-menu-item"

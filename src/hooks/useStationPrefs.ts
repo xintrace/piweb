@@ -12,6 +12,7 @@ import {
   loadDoneSound,
   loadFontSize,
   loadSavedDirs,
+  loadSessionListView,
   loadTerminalFontSize,
   loadSidebarCollapsed,
   loadSidebarWidth,
@@ -26,6 +27,7 @@ import {
   uiFontScale,
   writePref,
   type DoneSoundMode,
+  type SessionListView,
   type StationPrefsPatch,
   type ThemePreference,
 } from "../stationPrefs";
@@ -67,6 +69,7 @@ export function useStationPrefs() {
   const [terminalFontSize, setTerminalFontSizeState] = useState<number>(loadTerminalFontSize);
   const [chatWidth, setChatWidthState] = useState<number>(loadChatWidth);
   const [doneSound, setDoneSoundState] = useState<DoneSoundMode>(loadDoneSound);
+  const [sessionView, setSessionView] = useState<SessionListView>(loadSessionListView);
 
   /** 拖拽时传 { persist: false } 避免每个 pointermove 都写 localStorage，松手后再持久化 */
   const setSbWidth = useCallback(
@@ -130,6 +133,10 @@ export function useStationPrefs() {
   }, [doneSound]);
 
   useEffect(() => {
+    writePref(STATION_KEYS.sessionView, sessionView);
+  }, [sessionView]);
+
+  useEffect(() => {
     writePref(STATION_KEYS.savedDirs, JSON.stringify(savedDirs));
   }, [savedDirs]);
 
@@ -150,6 +157,7 @@ export function useStationPrefs() {
       if (patch.terminalFontSize !== undefined) setTerminalFontSizeState(clampTerminalFontSize(patch.terminalFontSize));
       if (patch.chatWidth !== undefined) setChatWidthState(clampChatWidth(patch.chatWidth));
       if (patch.doneSound !== undefined) setDoneSoundState(patch.doneSound);
+      if (patch.sessionView !== undefined) setSessionView(patch.sessionView);
     },
     [setSbWidth],
   );
@@ -173,6 +181,7 @@ export function useStationPrefs() {
     terminalFontSize,
     chatWidth,
     doneSound,
+    sessionView,
     applyStationPrefs,
   };
 }

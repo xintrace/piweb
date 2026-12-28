@@ -163,6 +163,7 @@ export function App() {
     terminalFontSize,
     chatWidth,
     doneSound,
+    sessionView,
     applyStationPrefs,
   } = useStationPrefs();
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -3249,6 +3250,8 @@ export function App() {
           <Sidebar
             defaultProjectCwd={defaultCwd}
             sessions={sidebarSessions}
+            sessionView={sessionView}
+            onSetSessionView={(view) => handleApplyStation({ sessionView: view })}
             sessionIdAliases={sessionIdAliases}
             bumpSession={chatBump}
             activeId={current?.id ?? null}

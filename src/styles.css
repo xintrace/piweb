@@ -1645,11 +1645,21 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .hint-btn-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
 
 .sb-project-empty { padding: 4px 12px 8px 32px; font-size: calc(11px * var(--ui-scale)); color: var(--faint); }
+/* 按日期分组视图的日期分组标题 */
+.sb-date-label {
+  padding: 14px 8px 3px 12px;
+  font-size: calc(11px * var(--ui-scale)); color: var(--faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  user-select: none;
+}
 /* ===== 左侧栏：搜索、项目折叠、归档、底部归档区 ===== */
-.sb-top-row { display: flex; align-items: center; gap: 2px; margin-bottom: 8px; }
-.sb-top-row .new-btn { margin-bottom: 0; }
-.search-toggle, .sb-collapse-btn { width: 24px; height: 24px; color: var(--muted); flex: none; }
-.sb-collapse-btn { margin-right: 4px; margin-left: auto; }
+.sb-top-row { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin-bottom: 8px; }
+.sb-top-row .new-btn { margin-bottom: 0; flex: 1; }
+.search-toggle, .sb-view-toggle, .sb-collapse-btn { width: 24px; height: 24px; color: var(--muted); flex: none; }
+.sb-view-toggle:hover { background: var(--bg-hover); color: var(--text); }
+/* 按日期分组视图激活态：参考 Codex 的圆底高亮按钮 */
+.sb-view-toggle[aria-pressed="true"] { background: var(--blue-soft); color: var(--blue); border-radius: 999px; }
+.sb-collapse-btn { margin-right: 4px; }
 .sb-search { position: relative; margin: 0 4px 8px; }
 .sb-search input {
   width: 100%; height: 26px; padding: 3px 24px 3px 8px;
@@ -1670,6 +1680,9 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .repo-caret { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 14px; color: var(--faint); }
 .repo-folder { flex: none; display: inline-flex; align-items: center; color: var(--faint); }
 .repo:hover .repo-folder, .repo:hover .repo-caret { color: var(--muted); }
+/* 置顶项目标记：项目名前的图钉，置顶项目始终排在列表最前 */
+.repo-pin { flex: none; display: inline-flex; align-items: center; color: var(--accent-solid); }
+.repo-pin svg { display: block; }
 .repo .repo-add svg { display: block; }
 
 .session-row { position: relative; display: flex; align-items: center; }

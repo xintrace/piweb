@@ -8,6 +8,59 @@ export function readDoneSoundMode(value: unknown): DoneSoundMode {
   return value === "always" || value === "background" || value === "off" ? value : "always";
 }
 
+/** 侧边栏会话视图：按项目分组 / 全部合并为一个列表 */
+export type SessionListView = "project" | "merged";
+
+export function readSessionListView(value: unknown): SessionListView {
+  return value === "merged" ? "merged" : "project";
+}
+
+export function loadSessionListView(): SessionListView {
+  return readSessionListView(readPref(STATION_KEYS.sessionView));
+}
+
+/** 侧边栏置顶项目：保存项目的 cwd（或 file）键，置顶项目始终排在非置顶项目之前 */
+export function readPinnedProjects(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item === "string" && item && !out.includes(item)) out.push(item);
+  }
+  return out;
+}
+
+export function loadPinnedProjects(): string[] {
+  const raw = readPref(STATION_KEYS.pinnedProjects);
+  if (!raw) return [];
+  try {
+    return readPinnedProjects(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function savePinnedProjects(list: string[]): void {
+  const clean = readPinnedProjects(list);
+  writePref(STATION_KEYS.pinnedProjects, clean.length > 0 ? JSON.stringify(clean) : null);
+}
+
+/** 按置顶状态与自定义顺序排序项目键：置顶优先，组内按 order 顺序，未排过的保持原相对顺序 */
+export function sortProjectKeys(keys: string[], order: string[], pinned: string[]): string[] {
+  const pinnedSet = new Set(pinned);
+  const idx = new Map(order.map((k, i) => [k, i]));
+  return [...keys].sort((a, b) => {
+    const pa = pinnedSet.has(a) ? 0 : 1;
+    const pb = pinnedSet.has(b) ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    const ia = idx.get(a);
+    const ib = idx.get(b);
+    if (ia !== undefined && ib !== undefined) return ia - ib;
+    if (ia !== undefined) return -1;
+    if (ib !== undefined) return 1;
+    return 0;
+  });
+}
+
 export interface ThemeMeta {
   id: ThemePreference;
   label: string;
@@ -82,6 +135,7 @@ export interface StationPrefsPatch {
   terminalFontSize?: number;
   chatWidth?: number;
   doneSound?: DoneSoundMode;
+  sessionView?: SessionListView;
 }
 
 export const STATION_KEYS = {
@@ -94,6 +148,8 @@ export const STATION_KEYS = {
   collapsedProjects: "pi-station:collapsed-projects",
   removedProjects: "pi-station:removed-projects",
   projectOrder: "pi-station:project-order",
+  pinnedProjects: "pi-station:pinned-projects",
+  sessionView: "pi-station:session-view",
   panelWidth: "pi-station:panel-width",
   lang: "pi-station:lang",
   queueMode: "pi-station:queue-mode",

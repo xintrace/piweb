@@ -9,6 +9,7 @@ import {
   ArrowUp,
   Bell,
   Bookmark,
+  CalendarDays,
   Check,
   ChevronDown,
   Cloud,
@@ -33,6 +34,7 @@ import {
   Folder,
   FolderMinus,
   FolderOpen,
+  FolderTree,
   Gauge,
   GitBranch,
   GitCompare,
@@ -53,6 +55,8 @@ import {
   PanelRight,
   Paperclip,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Plug,
   Presentation,
@@ -99,6 +103,7 @@ export const BulbIcon = wrap(Lightbulb);
 export const FolderIcon = wrap(Folder);
 export const FolderMinusIcon = wrap(FolderMinus);
 export const FolderOpenIcon = wrap(FolderOpen);
+export const FolderTreeIcon = wrap(FolderTree);
 export const FileIcon = wrap(File);
 
 /** 代码类文件：统一文件外框 + 尖括号 */
@@ -128,10 +133,13 @@ export const TerminalIcon = wrap(SquareTerminal);
 export const DiffIcon = wrap(GitCompare);
 export const GitBranchIcon = wrap(GitBranch);
 export const ArchiveIcon = wrap(Archive);
+export const CalendarIcon = wrap(CalendarDays);
 export const RestoreIcon = wrap(RotateCcw);
 export const RefreshIcon = wrap(RefreshCw);
 export const WandSparklesIcon = wrap(WandSparkles);
 export const PencilIcon = wrap(Pencil);
+export const PinIcon = wrap(Pin);
+export const PinOffIcon = wrap(PinOff);
 export const CopyIcon = wrap(Copy);
 export const TrashIcon = wrap(Trash2);
 export const DownloadIcon = wrap(Download);

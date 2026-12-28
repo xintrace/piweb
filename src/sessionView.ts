@@ -1,0 +1,91 @@
+import type { SessionSummary } from "./types";
+
+/** 会话是否进行中（运行中或等待用户确认/输入） */
+export function isSessionInProgress(s: SessionSummary): boolean {
+  return Boolean(s.running || s.needsInput);
+}
+
+/**
+ * 合并视图排序（不区分项目）：
+ * 进行中的会话全部排在最前，其余按最近更新时间（mtime）降序；同组内同样按时间降序。
+ */
+export function sortMergedSessions(list: SessionSummary[]): SessionSummary[] {
+  return [...list].sort((a, b) => {
+    const pa = isSessionInProgress(a) ? 1 : 0;
+    const pb = isSessionInProgress(b) ? 1 : 0;
+    if (pa !== pb) return pb - pa;
+    return b.mtime - a.mtime;
+  });
+}
+
+export type SessionDateLang = "zh" | "en";
+
+export interface MergedSessionGroup {
+  /** 分组标识：in-progress 或本地日期 y-m-d */
+  key: string;
+  label: string;
+  sessions: SessionSummary[];
+}
+
+/** 把时间戳折算为本地自然日序号，避免夏令时导致的天数误差 */
+function dayNumber(t: number): number {
+  const d = new Date(t);
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+}
+
+/** 日期分组标题：今天 / 昨天 / 星期几（最近一周）/ 月日（更早，跨年带年份） */
+export function sessionDateLabel(mtime: number, now: number, lang: SessionDateLang): string {
+  const diff = dayNumber(now) - dayNumber(mtime);
+  if (diff === 0) return lang === "en" ? "Today" : "今天";
+  if (diff === 1) return lang === "en" ? "Yesterday" : "昨天";
+  const locale = lang === "en" ? "en-US" : "zh-CN";
+  const d = new Date(mtime);
+  if (diff > 1 && diff < 7) {
+    return new Intl.DateTimeFormat(locale, { weekday: "long" }).format(d);
+  }
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return new Intl.DateTimeFormat(
+    locale,
+    sameYear
+      ? { month: "long", day: "numeric" }
+      : { year: "numeric", month: "long", day: "numeric" },
+  ).format(d);
+}
+
+/**
+ * 合并视图分组：进行中的会话单独置顶为一组，其余按本地自然日分组，
+ * 日期分组按最近时间降序，组内会话按时间降序。
+ */
+export function groupMergedSessions(
+  list: SessionSummary[],
+  now: number,
+  lang: SessionDateLang,
+): MergedSessionGroup[] {
+  const sorted = sortMergedSessions(list);
+  const groups: MergedSessionGroup[] = [];
+  const inProgress = sorted.filter(isSessionInProgress);
+  if (inProgress.length > 0) {
+    groups.push({
+      key: "in-progress",
+      label: lang === "en" ? "In progress" : "进行中",
+      sessions: inProgress,
+    });
+  }
+  const byDay = new Map<string, MergedSessionGroup>();
+  for (const s of sorted) {
+    if (isSessionInProgress(s)) continue;
+    const d = new Date(s.mtime);
+    const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    const existing = byDay.get(key);
+    if (existing) existing.sessions.push(s);
+    else {
+      byDay.set(key, {
+        key,
+        label: sessionDateLabel(s.mtime, now, lang),
+        sessions: [s],
+      });
+    }
+  }
+  for (const group of byDay.values()) groups.push(group);
+  return groups;
+}
