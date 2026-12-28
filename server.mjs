@@ -17,6 +17,7 @@ import { getVersions } from "./server/versions.mjs";
 import { markPiUnavailable, piUnavailableMessage, probePiStatus } from "./server/pi-status.mjs";
 import { listProjectFiles, rankProjectFiles } from "./server/project-files.mjs";
 import { revealPathInFileManager } from "./server/reveal.mjs";
+import { openPathWithDefaultApp } from "./server/system-open.mjs";
 import { createProviderService } from "./server/providers.mjs";
 import { createModelsConfigService } from "./server/models-config.mjs";
 import { createSseChannel, createDeltaCoalescer, diffSessionList } from "./server/sse-stream.mjs";
@@ -2935,6 +2936,27 @@ async function handleRequest(req, res, url, path) {
     }
   }
 
+  // 用系统默认应用打开文件或目录
+  if (path === "/api/fs/open" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+      let cwd = "";
+      try { cwd = await normalizeCwd(body?.cwd); } catch { return json(res, 400, { error: "cwd 不存在" }); }
+      const rel = typeof body?.path === "string" ? body.path : "";
+      if (!rel) return json(res, 400, { error: "path required" });
+      const root = await realpathSafe(cwd);
+      const target = await realpathSafe(resolve(cwd, rel)).catch(() => null);
+      if (!target) return json(res, 404, { error: "path not found" });
+      if (!isWithin(root, target)) return json(res, 403, { error: "path outside cwd" });
+      const st = await stat(target).catch(() => null);
+      if (!st) return json(res, 404, { error: "path not found" });
+      await openPathWithDefaultApp(target);
+      return json(res, 200, { ok: true });
+    } catch (e) {
+      return json(res, 500, { error: String(e?.message ?? e) });
+    }
+  }
+
   // 新会话前切换/创建分支（不用 --force，工作区冲突时原样返回 git 错误）
   if (path === "/api/git/checkout" && req.method === "POST") {
     try {
@@ -3426,6 +3448,30 @@ async function handleRequest(req, res, url, path) {
         const slice = truncated ? buf.subarray(0, LIMIT) : buf;
         if (slice.includes(0)) return json(res, 200, { path: rel, binary: true, size: st.size });
         return json(res, 200, { path: rel, size: st.size, truncated, content: slice.toString("utf8") });
+      }
+      if (path === "/api/fs/stat") {
+        const st = await stat(target);
+        let binary = false;
+        if (st.isFile()) {
+          // 只读文件头部探测 NUL 字节，避免为判断二进制类型读入整个大文件
+          const fh = await open(target, "r").catch(() => null);
+          if (fh) {
+            try {
+              const head = Buffer.alloc(Math.min(4096, st.size));
+              const { bytesRead } = await fh.read(head, 0, head.length, 0);
+              binary = head.subarray(0, bytesRead).includes(0);
+            } finally {
+              await fh.close();
+            }
+          }
+        }
+        return json(res, 200, {
+          path: rel,
+          isFile: st.isFile(),
+          isDirectory: st.isDirectory(),
+          size: st.size,
+          binary,
+        });
       }
       return json(res, 404, { error: "unknown fs route" });
     } catch (e) {

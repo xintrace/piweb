@@ -344,6 +344,35 @@ export async function revealInFinder(cwd: string, path: string): Promise<void> {
   if (data?.ok !== true) throw new Error(data?.error || `reveal ${r.status}`);
 }
 
+export interface FsStat {
+  path: string;
+  isFile: boolean;
+  isDirectory: boolean;
+  size: number;
+  binary: boolean;
+}
+
+export async function fsStat(cwd: string, path: string): Promise<FsStat> {
+  const q = new URLSearchParams({ cwd, path });
+  const r = await fetch(`/api/fs/stat?${q}`, { cache: "no-store" });
+  if (!r.ok) throw await responseError(r, `fs stat ${r.status}`);
+  return (await r.json()) as FsStat;
+}
+
+/** 用系统默认应用打开文件或目录（macOS / Windows / Linux 主机） */
+export async function openInSystem(cwd: string, path: string): Promise<void> {
+  const r = await fetch("/api/fs/open", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cwd, path }),
+  });
+  if (!r.ok) throw await responseError(r, `open ${r.status}`);
+  const contentType = r.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) throw new Error("RESTART_REQUIRED");
+  const data = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+  if (data?.ok !== true) throw new Error(data?.error || `open ${r.status}`);
+}
+
 export interface UploadedFile {
   name: string;
   path: string;

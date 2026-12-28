@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { Message, ToolPart } from "../types";
 import { useStreamTurn } from "../streamStore";
 import { copyToClipboard } from "../clipboard";
@@ -680,17 +680,18 @@ function splitEditedFilePath(path: string): { dir: string; name: string } {
   return { dir: path.slice(0, idx + 1), name: path.slice(idx + 1) };
 }
 
+/** 会话 cwd 之外的绝对路径（如全局配置）用根目录作为基准定位 */
+function revealCwdForPath(cwd: string | null | undefined, path: string): string | null {
+  if (!cwd) return null;
+  const root = cwd.endsWith("/") ? cwd : `${cwd}/`;
+  return path.startsWith("/") && !path.startsWith(root) ? "/" : cwd;
+}
+
 /** 本轮修改文件卡片：文件级 +N −M 汇总，支持单文件或整轮展开本轮 diff */
 function EditedFilesSection({ files, onOpenFile, cwd }: { files: RoundFileChange[]; onOpenFile?: (path: string) => void; cwd?: string | null }) {
   const tr = useT();
   const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
-  // 会话 cwd 之外的绝对路径（如全局配置）用根目录作为基准定位
-  function revealCwdFor(p: string): string | null {
-    if (!cwd) return null;
-    const root = cwd.endsWith("/") ? cwd : `${cwd}/`;
-    return p.startsWith("/") && !p.startsWith(root) ? "/" : cwd;
-  }
   const totalAdd = files.reduce((acc, f) => acc + f.added, 0);
   const totalDel = files.reduce((acc, f) => acc + f.removed, 0);
   const allOpen = files.length > 0 && files.every((f) => openMap[f.path]);
@@ -735,7 +736,7 @@ function EditedFilesSection({ files, onOpenFile, cwd }: { files: RoundFileChange
                   className="edited-file"
                   title={tr("点击查看 {path}（完整文件）", { path: f.path })}
                   onClick={() => onOpenFile?.(f.path)}
-                  onContextMenu={(e) => openRevealMenu(e, revealCwdFor(f.path), f.path)}
+                  onContextMenu={(e) => openRevealMenu(e, revealCwdForPath(cwd, f.path), f.path)}
                 >
                   <FileTypeIcon path={f.path} />
                   <span className="edited-file-path">
@@ -1325,6 +1326,15 @@ export function ChatThread({
 }: ChatThreadProps) {
   const tr = useT();
   const lang = useLang();
+  // 消息里文件链接（file:// 及行内代码路径）右键：在 Finder 显示 / 用默认应用打开
+  const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
+  function handleThreadContextMenu(e: ReactMouseEvent<HTMLDivElement>) {
+    const link = (e.target as HTMLElement).closest?.("a.file-link") as HTMLAnchorElement | null;
+    if (!link) return;
+    const path = link.dataset.filePath;
+    if (!path) return;
+    openRevealMenu(e, revealCwdForPath(cwd, path), path);
+  }
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
@@ -1804,7 +1814,7 @@ export function ChatThread({
   const renderedRoundHeads = new Set<string>();
 
   return (
-    <div className="chat-wrap">
+    <div className="chat-wrap" onContextMenu={handleThreadContextMenu}>
       <div className="chat-body">
         <div className="chat-main">
           {showToolbar && (
@@ -2047,6 +2057,7 @@ export function ChatThread({
       {selectionPopup && onQuote && (
         <SelectionQuoteButton popup={selectionPopup} onQuote={applySelectionQuote} />
       )}
+      {revealMenu}
       {!atBottom && (
         <button type="button" className="scroll-jump" onClick={jumpToBottom} title={tr("回到底部")}>
           <ArrowDownIcon size={14} />

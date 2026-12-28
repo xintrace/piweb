@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useMemo, useRef } from "react";
 import { Marked, Tokenizer } from "marked";
 import DOMPurify from "dompurify";
 import { copyToClipboard } from "./clipboard";
-import { formatFileLinkTarget, parseFileLinkHref } from "./fileLinks";
+import { formatFileLinkTarget, parseFileLinkHref, parseInlinePathTarget } from "./fileLinks";
 import { useT } from "./i18n";
 import {
   closeMermaidLightbox,
@@ -52,6 +52,20 @@ const md = new Marked({
       const rawHref = /^(https?:|mailto:|#)/i.test(raw) ? raw : "#";
       const safe = escapeAttr(rawHref);
       return `<a href="${safe}"${title ? ` title="${escapeAttr(title)}"` : ""} target="_blank" rel="noreferrer noopener">${text}</a>`;
+    },
+    // 行内代码里的本地路径（如 outputs/a.xmind）渲染为可点击文件链接，保留代码样式
+    codespan({ text }) {
+      const target = parseInlinePathTarget(text);
+      if (!target) return `<code>${escapeAttr(text)}</code>`;
+      const attrs = [
+        'href="#"',
+        'class="file-link file-path-link"',
+        `data-file-path="${escapeAttr(target.path)}"`,
+        target.line ? `data-file-line="${target.line}"` : "",
+        target.endLine ? `data-file-end-line="${target.endLine}"` : "",
+        `title="${escapeAttr(formatFileLinkTarget(target))}"`,
+      ].filter(Boolean);
+      return `<a ${attrs.join(" ")}><code>${escapeAttr(text)}</code></a>`;
     },
   },
 });

@@ -125,6 +125,7 @@ export const EN: Record<string, string> = {
   "打开的文件": "Open files",
   "关闭 {name}": "Close {name}",
   "在 Finder 中打开": "Reveal in Finder",
+  "用默认应用打开": "Open with Default App",
   "服务未更新，请重启 piweb 服务后重试": "Server not updated. Restart piweb and try again.",
   "打开失败：{error}": "Failed to open: {error}",
   "返回文件列表": "Back to file list",

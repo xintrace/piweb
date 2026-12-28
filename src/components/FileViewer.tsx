@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import hljs from "highlight.js/lib/common";
-import { fsFile, gitDiff } from "../api";
+import { fsFile, gitDiff, openInSystem } from "../api";
 import { ArrowDownIcon, ArrowUpIcon, CloseIcon, DiffIcon, EyeIcon, FileIcon } from "./Icons";
 import { Markdown } from "../markdown";
 import { useT } from "../i18n";
@@ -260,6 +260,7 @@ export function FileViewer({
   const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
   const [text, setText] = useState<string | null>(null);
   const [binary, setBinary] = useState(false);
+  const [externalError, setExternalError] = useState<string | null>(null);
   const [diff, setDiff] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const {
@@ -349,6 +350,7 @@ export function FileViewer({
     let alive = true;
     setText(null);
     setBinary(false);
+    setExternalError(null);
     setDiff(null);
     fsFile(cwd, path)
       .then((f) => {
@@ -513,6 +515,29 @@ export function FileViewer({
     setPreviewMatches([]);
   }
 
+  async function openExternal() {
+    setExternalError(null);
+    try {
+      await openInSystem(cwd, path);
+    } catch (err) {
+      setExternalError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  const binaryPlaceholder = (
+    <div className="empty viewer-binary">
+      <span>{tr("二进制文件，未预览")}</span>
+      <div className="viewer-binary-actions">
+        <button type="button" className="btn" onClick={() => void openExternal()}>
+          {tr("用默认应用打开")}
+        </button>
+      </div>
+      {externalError && (
+        <span className="viewer-binary-error">{tr("打开失败：{error}", { error: externalError })}</span>
+      )}
+    </div>
+  );
+
   return (
     <div className="viewer">
       <div className="viewer-head">
@@ -605,7 +630,7 @@ export function FileViewer({
       >
         {mode === "preview" &&
           (binary ? (
-            <div className="empty">{tr("二进制文件，未预览")}</div>
+            binaryPlaceholder
           ) : text === null ? (
             <div className="empty">{tr("加载中…")}</div>
           ) : (
@@ -613,7 +638,7 @@ export function FileViewer({
           ))}
         {mode === "content" &&
           (binary ? (
-            <div className="empty">{tr("二进制文件，未预览")}</div>
+            binaryPlaceholder
           ) : text === null ? (
             <div className="empty">{tr("加载中…")}</div>
           ) : (

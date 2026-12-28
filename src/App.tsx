@@ -27,6 +27,9 @@ import {
   putServerDefaultCwd,
   isPiUnavailableError,
   branchSessionAt,
+  fsStat,
+  openInSystem,
+  revealInFinder,
   uploadFile,
   useRpcEvents,
   useSessionDetail,
@@ -1670,8 +1673,27 @@ export function App() {
     // 会话 cwd 之外的绝对路径（如全局配置）用根目录作为读取基准，绕过 fs 接口的 cwd 限制
     const root = s.cwd.endsWith("/") ? s.cwd : `${s.cwd}/`;
     const cwd = path.startsWith("/") && !path.startsWith(root) ? "/" : s.cwd;
-    setPanelOpen(true);
-    setFileOpenRequest({ path, cwd, line, endLine, tick: Date.now() });
+    const openInViewer = () => {
+      setPanelOpen(true);
+      setFileOpenRequest({ path, cwd, line, endLine, tick: Date.now() });
+    };
+    const reportError = (e: unknown) => {
+      notify(tr("打开失败：{error}", { error: e instanceof Error ? e.message : String(e) }), "error");
+    };
+    // 先探测路径类型：目录在 Finder 中定位，二进制文件用系统默认应用打开，其余进应用内查看器
+    void fsStat(cwd, path)
+      .then((st) => {
+        if (st.isDirectory) {
+          revealInFinder(cwd, path).catch(reportError);
+          return;
+        }
+        if (st.isFile && st.binary) {
+          openInSystem(cwd, path).catch(reportError);
+          return;
+        }
+        openInViewer();
+      })
+      .catch(openInViewer);
   }
 
   // 点击浏览器桌面通知后跳回对应对话（正式会话或草稿会话均可）

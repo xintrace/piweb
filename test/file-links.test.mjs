@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatFileLinkTarget, parseFileLinkHref, parseLineAnchor } from "../src/fileLinks.ts";
+import { formatFileLinkTarget, parseFileLinkHref, parseInlinePathTarget, parseLineAnchor } from "../src/fileLinks.ts";
 
 test("parseFileLinkHref 解析绝对文件路径与行号范围", () => {
   assert.deepEqual(parseFileLinkHref("file:///Users/ligudian/code/piweb/src/App.tsx"), {
@@ -55,6 +55,43 @@ test("parseLineAnchor 支持单行、范围与列号", () => {
   assert.deepEqual(parseLineAnchor(""), {});
   assert.deepEqual(parseLineAnchor("#L"), {});
   assert.deepEqual(parseLineAnchor("#abc"), {});
+});
+
+test("parseInlinePathTarget 解析行内代码中的相对/绝对路径", () => {
+  assert.deepEqual(parseInlinePathTarget("outputs/任务失败类型与原因梳理-案例展示版-含告警方式策略.xmind"), {
+    path: "outputs/任务失败类型与原因梳理-案例展示版-含告警方式策略.xmind",
+  });
+  assert.deepEqual(parseInlinePathTarget("src/App.tsx:12"), { path: "src/App.tsx", line: 12 });
+  assert.deepEqual(parseInlinePathTarget("src/App.tsx:12-20"), { path: "src/App.tsx", line: 12, endLine: 20 });
+  assert.deepEqual(parseInlinePathTarget("/tmp/a.md"), { path: "/tmp/a.md" });
+  assert.deepEqual(parseInlinePathTarget("./scripts/build"), { path: "./scripts/build" });
+  assert.deepEqual(parseInlinePathTarget("../docs/"), { path: "../docs/" });
+  assert.deepEqual(parseInlinePathTarget("./src/App.tsx:3"), { path: "./src/App.tsx", line: 3 });
+  assert.deepEqual(parseInlinePathTarget("src/utils:8"), { path: "src/utils", line: 8 });
+  assert.deepEqual(parseInlinePathTarget("file:///tmp/a.ts#L3"), { path: "/tmp/a.ts", line: 3 });
+});
+
+test("parseInlinePathTarget 拒绝 URL、命令与非路径代码", () => {
+  for (const text of [
+    "https://example.com/a.ts",
+    "http://localhost:3000/api",
+    "mailto:a@example.com",
+    "npm run build",
+    "git status",
+    "a/b",
+    "text/html",
+    "1/2",
+    "2024/01",
+    "src/*.ts",
+    "package.json",
+    "console.log",
+    "//cdn.example.com/a.js",
+    "-o/output/a.txt",
+    "#session:abc",
+    "a/b.ts:0",
+  ]) {
+    assert.equal(parseInlinePathTarget(text), null, text);
+  }
 });
 
 test("formatFileLinkTarget 生成点击提示", () => {

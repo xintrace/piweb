@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import { revealInFinder } from "../api";
+import { openInSystem, revealInFinder } from "../api";
 import { useT } from "../i18n";
-import { FolderOpenIcon } from "./Icons";
+import { ExternalLinkIcon, FolderOpenIcon } from "./Icons";
 
 interface RevealMenuState {
   cwd: string;
@@ -42,11 +42,11 @@ export function useRevealInFinderMenu() {
     };
   }, [menu, closeMenu]);
 
-  async function handleReveal() {
+  async function runMenuAction(action: (cwd: string, path: string) => Promise<void>) {
     if (!menu || menu.busy) return;
     setMenu({ ...menu, busy: true, error: null });
     try {
-      await revealInFinder(menu.cwd, menu.path);
+      await action(menu.cwd, menu.path);
       setMenu(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -71,7 +71,7 @@ export function useRevealInFinderMenu() {
         role="menu"
         style={{
           left: Math.max(8, Math.min(menu.x, window.innerWidth - 240)),
-          top: Math.max(8, Math.min(menu.y, window.innerHeight - 90)),
+          top: Math.max(8, Math.min(menu.y, window.innerHeight - 130)),
         }}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -80,7 +80,17 @@ export function useRevealInFinderMenu() {
           className="ctx-menu-item"
           role="menuitem"
           disabled={menu.busy}
-          onClick={() => void handleReveal()}
+          onClick={() => void runMenuAction(openInSystem)}
+        >
+          <ExternalLinkIcon size={14} />
+          {tr("用默认应用打开")}
+        </button>
+        <button
+          type="button"
+          className="ctx-menu-item"
+          role="menuitem"
+          disabled={menu.busy}
+          onClick={() => void runMenuAction(revealInFinder)}
         >
           <FolderOpenIcon size={14} />
           {tr("在 Finder 中打开")}
