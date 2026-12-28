@@ -15,3 +15,10 @@ pi-session-*.html
 
 # Local generated artifacts
 outputs/
+
+# desktop app build output
+packaging/*/out/
+
+# .NET build output
+packaging/windows/launcher/bin/
+packaging/windows/launcher/obj/

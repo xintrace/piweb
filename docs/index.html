@@ -315,6 +315,15 @@ html[lang="en"] .outro p { letter-spacing: -0.015em; }
 .iblock .cmd .c-copy { margin-left: auto; padding: 4px 9px; font-size: 10.5px; }
 .ialt { margin: 14px 0 0; font-family: var(--mono); font-size: 10.5px; line-height: 1.9; color: var(--faint); }
 .ialt code { color: var(--ink-2); background: rgba(31, 29, 24, 0.055); padding: 2px 6px; }
+.dblock { margin-bottom: 18px; padding: 16px 18px 17px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, 0.55); }
+.dkicker { margin: 0 0 11px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.04em; color: var(--faint); }
+.dlinks { display: flex; flex-wrap: wrap; gap: 8px; }
+.dbtn { display: inline-flex; flex-direction: column; gap: 2px; padding: 8px 13px 9px; border: 1px solid var(--line); border-radius: 9px; background: #fff; transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s; }
+.dbtn:hover { border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 10px 20px -14px rgba(30, 24, 14, 0.45); }
+.dname { font-size: 13px; line-height: 1.3; color: var(--ink); }
+.dsub { font-family: var(--mono); font-size: 10px; line-height: 1.4; color: var(--faint); }
+.dnote { margin: 11px 0 0; font-size: 11.5px; line-height: 1.75; color: var(--muted); }
+.dor { margin: 14px 0 0; font-size: 11px; color: var(--faint); }
 
 /* ---------- outro + footer ---------- */
 .outro { padding: clamp(72px, 9vw, 112px) 0 clamp(52px, 6vw, 76px); text-align: center; }
@@ -653,10 +662,29 @@ html[lang="en"] .rhead h2 { font-family: var(--serif-en); letter-spacing: -0.015
         <div class="igrid">
           <div class="ihead">
             <p class="kicker" data-i18n="install.kicker">开始使用</p>
-            <h2 data-i18n="install.h2">一条命令，<br />打开就能用。</h2>
-            <p data-i18n="install.p">不用数据库，也不用登录。运行后在浏览器打开 127.0.0.1:30142 —— 你的会话已经在那里。</p>
+            <h2 data-i18n="install.h2">下载即用，<br />或一条命令。</h2>
+            <p data-i18n="install.p">macOS 与 Windows 桌面 App 自带 Node.js，下载打开即可；也可以用命令行启动，在浏览器打开 127.0.0.1:30142 —— 你的会话已经在那里。</p>
           </div>
           <div class="iblock">
+            <div class="dblock">
+              <p class="dkicker" data-i18n="dl.kicker">桌面 App · 无需安装 Node.js</p>
+              <div class="dlinks">
+                <a class="dbtn" href="https://github.com/xintrace/piweb/releases/latest/download/piweb-macos-arm64.zip">
+                  <span class="dname">macOS</span>
+                  <span class="dsub">Apple silicon</span>
+                </a>
+                <a class="dbtn" href="https://github.com/xintrace/piweb/releases/latest/download/piweb-macos-x64.zip">
+                  <span class="dname">macOS</span>
+                  <span class="dsub">Intel</span>
+                </a>
+                <a class="dbtn" href="https://github.com/xintrace/piweb/releases/latest/download/piweb-windows-x64.zip">
+                  <span class="dname">Windows</span>
+                  <span class="dsub">x64</span>
+                </a>
+              </div>
+              <p class="dnote" data-i18n="dl.note">解压后直接打开。首次启动会因未公证被系统拦截：macOS 在「系统设置 → 隐私与安全性」点「仍要打开」；Windows 点「更多信息 → 仍要运行」。</p>
+            </div>
+            <p class="dor" data-i18n="dl.or">或者用命令</p>
             <button type="button" class="cmd" data-copy="npx @xintrace/piweb" data-i18n-title="cmd.title" title="点击复制">
               <span class="c-prompt" aria-hidden="true">$</span>
               <span class="c-text">npx @xintrace/piweb</span>
@@ -748,8 +776,11 @@ html[lang="en"] .rhead h2 { font-family: var(--serif-en); letter-spacing: -0.015
       "rem.r3b": "实时观看指定会话的输出、thinking 与工具进度",
       "rem.r3c": "服务端强制只读；邀请链接免账号可看，公网直链走白名单",
       "install.kicker": "开始使用",
-      "install.h2": "一条命令，<br />打开就能用。",
-      "install.p": "不用数据库，也不用登录。运行后在浏览器打开 127.0.0.1:30142 —— 你的会话已经在那里。",
+      "install.h2": "下载即用，<br />或一条命令。",
+      "install.p": "macOS 与 Windows 桌面 App 自带 Node.js，下载打开即可；也可以用命令行启动，在浏览器打开 127.0.0.1:30142 —— 你的会话已经在那里。",
+      "dl.kicker": "桌面 App · 无需安装 Node.js",
+      "dl.note": "解压后直接打开。首次启动会因未公证被系统拦截：macOS 在「系统设置 → 隐私与安全性」点「仍要打开」；Windows 点「更多信息 → 仍要运行」。",
+      "dl.or": "或者用命令",
       "install.alt":
         '或全局安装：<code>npm i -g @xintrace/piweb</code><br />从源码运行：<code>npm run build &amp;&amp; npm start</code>',
       "cmd.title": "点击复制",
@@ -816,9 +847,13 @@ html[lang="en"] .rhead h2 { font-family: var(--serif-en); letter-spacing: -0.015
       "rem.r3b": "Watch one session's live text, thinking and tool progress",
       "rem.r3c": "Strictly read-only server-side; invite links need no account, direct URLs use the allowlist",
       "install.kicker": "Get started",
-      "install.h2": "One command,<br />then just open it.",
+      "install.h2": "Download it, or<br />one command.",
       "install.p":
-        "No database, no sign-in. Open 127.0.0.1:30142 in your browser — your sessions are already there.",
+        "The macOS and Windows desktop apps bundle Node.js: unzip and open. Or start from the command line and open 127.0.0.1:30142 — your sessions are already there.",
+      "dl.kicker": "Desktop app · no Node.js install needed",
+      "dl.note":
+        "Unzip and open. The first launch is blocked because the apps are not notarized: on macOS click “Open Anyway” in System Settings → Privacy & Security; on Windows click “More info → Run anyway”.",
+      "dl.or": "Or use the command",
       "install.alt":
         'Or install globally: <code>npm i -g @xintrace/piweb</code><br />From source: <code>npm run build &amp;&amp; npm start</code>',
       "cmd.title": "Click to copy",

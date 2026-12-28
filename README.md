@@ -43,6 +43,25 @@ npm run dev:api   # API + RPC bridge on 30142
 npm run dev       # Vite dev server on 30143, proxying /api to 30142
 ```
 
+### Desktop Apps (macOS / Windows)
+
+Download from [GitHub Releases](https://github.com/xintrace/piweb/releases/latest):
+
+| Platform | Download | Requirements |
+| --- | --- | --- |
+| macOS (Apple silicon) | [piweb-macos-arm64.zip](https://github.com/xintrace/piweb/releases/latest/download/piweb-macos-arm64.zip) | macOS 13.5 or later |
+| macOS (Intel) | [piweb-macos-x64.zip](https://github.com/xintrace/piweb/releases/latest/download/piweb-macos-x64.zip) | macOS 13.5 or later |
+| Windows x64 | [piweb-windows-x64.zip](https://github.com/xintrace/piweb/releases/latest/download/piweb-windows-x64.zip) | Windows 10 / 11 |
+
+The apps bundle Node.js and open piweb in their own native window (WKWebView on macOS, WebView2 on Windows), so the target machine needs no Node.js install — only the `pi` CLI on `PATH`. Build locally from a checkout:
+
+```bash
+npm run app:mac   # -> packaging/macos/out/piweb-macos-<arch>.zip
+npm run app:win   # -> packaging/windows/out/piweb-windows-x64.zip (cross-builds from macOS/Linux)
+```
+
+See [`packaging/macos/README.md`](packaging/macos/README.md) and [`packaging/windows/README.md`](packaging/windows/README.md).
+
 ### CLI
 
 After a global install, use the `piweb` command:

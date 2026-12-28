@@ -43,6 +43,25 @@ npm run dev:api   # API + RPC 桥接，端口 30142
 npm run dev       # Vite 开发服务器，端口 30143，将 /api 代理到 30142
 ```
 
+### 桌面 App（macOS / Windows）
+
+从 [GitHub Releases](https://github.com/xintrace/piweb/releases/latest) 下载：
+
+| 平台 | 下载 | 要求 |
+| --- | --- | --- |
+| macOS（Apple silicon） | [piweb-macos-arm64.zip](https://github.com/xintrace/piweb/releases/latest/download/piweb-macos-arm64.zip) | macOS 13.5 或更高 |
+| macOS（Intel） | [piweb-macos-x64.zip](https://github.com/xintrace/piweb/releases/latest/download/piweb-macos-x64.zip) | macOS 13.5 或更高 |
+| Windows x64 | [piweb-windows-x64.zip](https://github.com/xintrace/piweb/releases/latest/download/piweb-windows-x64.zip) | Windows 10 / 11 |
+
+桌面 App 自带 Node.js，在原生窗口（macOS 用 WKWebView，Windows 用 WebView2）里打开 piweb，目标机器无需安装 Node.js，只需要 `PATH` 里有 `pi` CLI。从源码本地构建：
+
+```bash
+npm run app:mac   # -> packaging/macos/out/piweb-macos-<arch>.zip
+npm run app:win   # -> packaging/windows/out/piweb-windows-x64.zip（可在 macOS/Linux 交叉构建）
+```
+
+细节见 [`packaging/macos/README.md`](packaging/macos/README.md) 和 [`packaging/windows/README.md`](packaging/windows/README.md)。
+
 ### 命令行
 
 全局安装后，直接使用 `piweb` 命令：

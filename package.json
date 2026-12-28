@@ -43,6 +43,8 @@
     "dev": "vite",
     "dev:api": "node server.mjs",
     "build": "vite build",
+    "app:mac": "npm run build && bash packaging/macos/build-app.sh",
+    "app:win": "npm run build && bash packaging/windows/build-app.sh",
     "start": "node server.mjs",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
