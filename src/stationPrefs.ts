@@ -1,5 +1,6 @@
-export type ThemePreference = "auto" | "light" | "dark";
-export type ResolvedTheme = "light" | "dark";
+export type ResolvedTheme = "light" | "dark" | "paper" | "sepia" | "sage" | "mist" | "dim";
+export type ThemePreference = "auto" | ResolvedTheme;
+export type ThemeScheme = "light" | "dark";
 /** 任务完成提示音：总是播放 / 仅切到后台时播放 / 不播放 */
 export type DoneSoundMode = "always" | "background" | "off";
 
@@ -7,22 +8,47 @@ export function readDoneSoundMode(value: unknown): DoneSoundMode {
   return value === "always" || value === "background" || value === "off" ? value : "always";
 }
 
-export const THEME_OPTIONS: readonly { id: ThemePreference; label: string }[] = [
-  { id: "auto", label: "跟随系统" },
-  { id: "light", label: "浅色" },
-  { id: "dark", label: "深色" },
+export interface ThemeMeta {
+  id: ThemePreference;
+  label: string;
+  /** 主题卡片副标题（护眼特点） */
+  sub: string;
+  scheme: ThemeScheme | "auto";
+  bg: string;
+  panel: string;
+  text: string;
+  accent: string;
+}
+
+export const THEME_META: readonly ThemeMeta[] = [
+  { id: "auto", label: "跟随系统", sub: "自动切换浅色或深色", scheme: "auto", bg: "#fafafa", panel: "#212226", text: "#1f2328", accent: "#2563eb" },
+  { id: "light", label: "浅色", sub: "默认清爽浅灰白", scheme: "light", bg: "#fafafa", panel: "#ffffff", text: "#1f2328", accent: "#2563eb" },
+  { id: "paper", label: "暖纸白", sub: "柔和米白纸感，温润不刺眼", scheme: "light", bg: "#f4f2ec", panel: "#fbfaf6", text: "#353330", accent: "#215ea6" },
+  { id: "sepia", label: "羊皮纸", sub: "暖米黄低蓝光，久看温和", scheme: "light", bg: "#f3ede0", panel: "#faf6ee", text: "#3b342a", accent: "#1d5fa8" },
+  { id: "sage", label: "豆沙绿", sub: "经典低饱和护眼绿", scheme: "light", bg: "#dfeadf", panel: "#ecf3eb", text: "#28392c", accent: "#267336" },
+  { id: "mist", label: "雾蓝灰", sub: "柔和冷灰蓝，清淡不刺眼", scheme: "light", bg: "#e6ecf2", panel: "#f1f5f9", text: "#2c3947", accent: "#235fa8" },
+  { id: "dark", label: "深色", sub: "默认深灰暗夜", scheme: "dark", bg: "#1a1b1e", panel: "#212226", text: "#e6e8ec", accent: "#7cb0ff" },
+  { id: "dim", label: "柔夜暖灰", sub: "暖炭灰低对比暗色，夜间柔和", scheme: "dark", bg: "#262523", panel: "#2f2e2b", text: "#d8d1c5", accent: "#8ab4e8" },
 ];
 
 export const THEME_CHANGE_EVENT = "pi-station:theme-changed";
 export const FONT_SIZE_MIN = 12;
 export const FONT_SIZE_MAX = 20;
 export const FONT_SIZE_DEFAULT = 14;
+/** 界面整体字号（除聊天正文与终端外的界面文字按此值相对 14px 等比缩放） */
+export const UI_FONT_SIZE_MIN = 12;
+export const UI_FONT_SIZE_MAX = 18;
+export const UI_FONT_SIZE_DEFAULT = 14;
+/** 终端字号（xterm 独立渲染，不走 CSS 缩放） */
+export const TERMINAL_FONT_SIZE_MIN = 10;
+export const TERMINAL_FONT_SIZE_MAX = 20;
+export const TERMINAL_FONT_SIZE_DEFAULT = 12;
 export const CHAT_WIDTH_MIN = 720;
 export const CHAT_WIDTH_MAX = 1440;
 export const CHAT_WIDTH_DEFAULT = 1040;
 
 export function isThemePreference(value: unknown): value is ThemePreference {
-  return value === "auto" || value === "light" || value === "dark";
+  return typeof value === "string" && THEME_META.some((t) => t.id === value);
 }
 
 export function readThemePreference(value: unknown): ThemePreference {
@@ -30,8 +56,17 @@ export function readThemePreference(value: unknown): ThemePreference {
 }
 
 export function resolveTheme(pref: ThemePreference, prefersDark = false): ResolvedTheme {
-  if (pref === "dark" || pref === "light") return pref;
+  if (pref !== "auto" && isThemePreference(pref)) return pref;
   return prefersDark ? "dark" : "light";
+}
+
+/** 主题所属深浅色系：决定 colorScheme、暗色代码高亮与终端配色 */
+export function themeScheme(theme: ResolvedTheme): ThemeScheme {
+  return theme === "dark" || theme === "dim" ? "dark" : "light";
+}
+
+export function themeMeta(theme: ThemePreference): ThemeMeta {
+  return THEME_META.find((t) => t.id === theme) ?? THEME_META[0];
 }
 
 /** 界面偏好：全部保存在当前浏览器 localStorage，不修改 pi 配置。 */
@@ -42,7 +77,9 @@ export interface StationPrefsPatch {
   codeWrap?: boolean;
   autoCollapse?: boolean;
   theme?: ThemePreference;
+  uiFontSize?: number;
   fontSize?: number;
+  terminalFontSize?: number;
   chatWidth?: number;
   doneSound?: DoneSoundMode;
 }
@@ -65,7 +102,9 @@ export const STATION_KEYS = {
   parkedDraftPrefix: "pi-station:parked-draft:",
   newSessionDefaults: "pi-station:new-session-defaults",
   theme: "pi-station:theme",
+  uiFontSize: "pi-station:ui-font-size",
   fontSize: "pi-station:font-size",
+  terminalFontSize: "pi-station:terminal-font-size",
   chatWidth: "pi-station:chat-width",
   doneSound: "pi-station:done-sound",
 } as const;
@@ -181,6 +220,21 @@ export function clampFontSize(value: number): number {
   return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(value)));
 }
 
+export function clampUiFontSize(value: number): number {
+  if (!Number.isFinite(value)) return UI_FONT_SIZE_DEFAULT;
+  return Math.min(UI_FONT_SIZE_MAX, Math.max(UI_FONT_SIZE_MIN, Math.round(value)));
+}
+
+export function clampTerminalFontSize(value: number): number {
+  if (!Number.isFinite(value)) return TERMINAL_FONT_SIZE_DEFAULT;
+  return Math.min(TERMINAL_FONT_SIZE_MAX, Math.max(TERMINAL_FONT_SIZE_MIN, Math.round(value)));
+}
+
+/** 界面字号换算成 CSS --ui-scale 缩放系数（14px 为基准 1） */
+export function uiFontScale(value: number): number {
+  return clampUiFontSize(value) / UI_FONT_SIZE_DEFAULT;
+}
+
 export function clampChatWidth(value: number): number {
   if (!Number.isFinite(value)) return CHAT_WIDTH_DEFAULT;
   return Math.min(CHAT_WIDTH_MAX, Math.max(CHAT_WIDTH_MIN, Math.round(value)));
@@ -193,6 +247,16 @@ export function loadThemePref(): ThemePreference {
 export function loadFontSize(): number {
   const raw = readPref(STATION_KEYS.fontSize);
   return raw === null ? FONT_SIZE_DEFAULT : clampFontSize(Number(raw));
+}
+
+export function loadUiFontSize(): number {
+  const raw = readPref(STATION_KEYS.uiFontSize);
+  return raw === null ? UI_FONT_SIZE_DEFAULT : clampUiFontSize(Number(raw));
+}
+
+export function loadTerminalFontSize(): number {
+  const raw = readPref(STATION_KEYS.terminalFontSize);
+  return raw === null ? TERMINAL_FONT_SIZE_DEFAULT : clampTerminalFontSize(Number(raw));
 }
 
 export function loadChatWidth(): number {

@@ -3,6 +3,8 @@ import {
   clampChatWidth,
   clampFontSize,
   clampSidebarWidth,
+  clampTerminalFontSize,
+  clampUiFontSize,
   loadAutoCollapse,
   loadChatWidth,
   loadCodeWrap,
@@ -10,31 +12,40 @@ import {
   loadDoneSound,
   loadFontSize,
   loadSavedDirs,
+  loadTerminalFontSize,
   loadSidebarCollapsed,
   loadSidebarWidth,
   loadThemePref,
+  loadUiFontSize,
   normalizeSavedDirs,
   STATION_KEYS,
   resolveTheme,
+  themeMeta,
+  themeScheme,
   THEME_CHANGE_EVENT,
+  uiFontScale,
   writePref,
   type DoneSoundMode,
   type StationPrefsPatch,
   type ThemePreference,
 } from "../stationPrefs";
 
-function applyResolvedTheme(pref: ThemePreference): "light" | "dark" {
+function applyResolvedTheme(pref: ThemePreference) {
   const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
   const resolved = resolveTheme(pref, darkMedia.matches);
+  const scheme = themeScheme(resolved);
+  const bg = themeMeta(resolved).bg;
   const root = document.documentElement;
   root.dataset.theme = resolved;
-  root.classList.toggle("dark", resolved === "dark");
-  root.style.colorScheme = resolved;
-  root.style.background = resolved === "dark" ? "#1a1b1e" : "#fafafa";
+  root.dataset.scheme = scheme;
+  root.classList.toggle("dark", scheme === "dark");
+  root.style.colorScheme = scheme;
+  root.style.background = bg;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", resolved === "dark" ? "#1a1b1e" : "#fafafa");
-  window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { theme: resolved } }));
-  return resolved;
+  if (meta) meta.setAttribute("content", bg);
+  window.dispatchEvent(
+    new CustomEvent(THEME_CHANGE_EVENT, { detail: { theme: resolved, scheme } }),
+  );
 }
 
 /**
@@ -51,7 +62,9 @@ export function useStationPrefs() {
   const [savedDirs, setSavedDirs] = useState<string[]>(loadSavedDirs);
   const [defaultCwd, setDefaultCwd] = useState<string>(loadDefaultCwd);
   const [theme, setThemeState] = useState<ThemePreference>(loadThemePref);
+  const [uiFontSize, setUiFontSizeState] = useState<number>(loadUiFontSize);
   const [fontSize, setFontSizeState] = useState<number>(loadFontSize);
+  const [terminalFontSize, setTerminalFontSizeState] = useState<number>(loadTerminalFontSize);
   const [chatWidth, setChatWidthState] = useState<number>(loadChatWidth);
   const [doneSound, setDoneSoundState] = useState<DoneSoundMode>(loadDoneSound);
 
@@ -94,9 +107,18 @@ export function useStationPrefs() {
   }, [theme]);
 
   useEffect(() => {
+    writePref(STATION_KEYS.uiFontSize, String(uiFontSize));
+    document.documentElement.style.setProperty("--ui-scale", String(uiFontScale(uiFontSize)));
+  }, [uiFontSize]);
+
+  useEffect(() => {
     writePref(STATION_KEYS.fontSize, String(fontSize));
     document.documentElement.style.setProperty("--chat-font-size", `${fontSize}px`);
   }, [fontSize]);
+
+  useEffect(() => {
+    writePref(STATION_KEYS.terminalFontSize, String(terminalFontSize));
+  }, [terminalFontSize]);
 
   useEffect(() => {
     writePref(STATION_KEYS.chatWidth, String(chatWidth));
@@ -123,7 +145,9 @@ export function useStationPrefs() {
       if (patch.codeWrap !== undefined) setCodeWrap(patch.codeWrap);
       if (patch.autoCollapse !== undefined) setAutoCollapse(patch.autoCollapse);
       if (patch.theme !== undefined) setThemeState(patch.theme);
+      if (patch.uiFontSize !== undefined) setUiFontSizeState(clampUiFontSize(patch.uiFontSize));
       if (patch.fontSize !== undefined) setFontSizeState(clampFontSize(patch.fontSize));
+      if (patch.terminalFontSize !== undefined) setTerminalFontSizeState(clampTerminalFontSize(patch.terminalFontSize));
       if (patch.chatWidth !== undefined) setChatWidthState(clampChatWidth(patch.chatWidth));
       if (patch.doneSound !== undefined) setDoneSoundState(patch.doneSound);
     },
@@ -144,7 +168,9 @@ export function useStationPrefs() {
     defaultCwd,
     setDefaultCwd,
     theme,
+    uiFontSize,
     fontSize,
+    terminalFontSize,
     chatWidth,
     doneSound,
     applyStationPrefs,

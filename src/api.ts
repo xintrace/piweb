@@ -330,6 +330,20 @@ export async function fsFile(cwd: string, path: string): Promise<FsFile> {
   return (await r.json()) as FsFile;
 }
 
+export async function revealInFinder(cwd: string, path: string): Promise<void> {
+  const r = await fetch("/api/fs/reveal", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cwd, path }),
+  });
+  if (!r.ok) throw await responseError(r, `reveal ${r.status}`);
+  // 旧版后端未重启时可能回退返回 index.html（200 text/html），需识别出来并提示重启
+  const contentType = r.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) throw new Error("RESTART_REQUIRED");
+  const data = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+  if (data?.ok !== true) throw new Error(data?.error || `reveal ${r.status}`);
+}
+
 export interface UploadedFile {
   name: string;
   path: string;

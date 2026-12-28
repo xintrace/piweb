@@ -27,6 +27,7 @@ import {
 } from "./Icons";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { SelectionQuoteButton, useDomSelectionQuote } from "./SelectionQuote";
+import { useRevealInFinderMenu } from "./RevealInFinderMenu";
 import { useLang, useT } from "../i18n";
 import { buildOutline, formatOutlineTime, splitOutlineRail } from "../outline";
 import { loadRailLocked, saveRailLocked } from "../stationPrefs";
@@ -89,12 +90,18 @@ const UserMessage = memo(function UserMessage({
   entryId,
   pending,
   onFork,
+  copyText,
+  copied = false,
+  onCopy,
 }: {
   text: string;
   images?: string[];
   entryId?: string;
   pending?: "sending" | "sent";
   onFork?: (entryId: string) => void;
+  copyText?: string;
+  copied?: boolean;
+  onCopy?: () => void;
 }) {
   const tr = useT();
   const { refs: sessionRefs, rest: afterSessionRefs } = useMemo(() => splitSessionRefs(text), [text]);
@@ -205,16 +212,32 @@ const UserMessage = memo(function UserMessage({
           </span>
         )}
       </div>
-      {entryId && onFork && !pending && (
-        <button
-          type="button"
-          className="user-fork-btn"
-          title={tr("从此消息分叉到新会话，原文放回输入框可修改重发")}
-          onClick={() => onFork(entryId)}
-        >
-          <PencilIcon size={12} />
-          {tr("编辑重发")}
-        </button>
+      {(copyText || (entryId && onFork && !pending)) && (
+        <div className="user-actions">
+          {copyText && onCopy && (
+            <button
+              type="button"
+              className="user-action-btn"
+              title={tr("复制消息")}
+              aria-label={tr("复制消息")}
+              onClick={onCopy}
+            >
+              {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+              {copied ? tr("已复制") : tr("复制")}
+            </button>
+          )}
+          {entryId && onFork && !pending && (
+            <button
+              type="button"
+              className="user-action-btn"
+              title={tr("从此消息分叉到新会话，原文放回输入框可修改重发")}
+              onClick={() => onFork(entryId)}
+            >
+              <PencilIcon size={12} />
+              {tr("编辑重发")}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -658,9 +681,16 @@ function splitEditedFilePath(path: string): { dir: string; name: string } {
 }
 
 /** 本轮修改文件卡片：文件级 +N −M 汇总，支持单文件或整轮展开本轮 diff */
-function EditedFilesSection({ files, onOpenFile }: { files: RoundFileChange[]; onOpenFile?: (path: string) => void }) {
+function EditedFilesSection({ files, onOpenFile, cwd }: { files: RoundFileChange[]; onOpenFile?: (path: string) => void; cwd?: string | null }) {
   const tr = useT();
+  const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
+  // 会话 cwd 之外的绝对路径（如全局配置）用根目录作为基准定位
+  function revealCwdFor(p: string): string | null {
+    if (!cwd) return null;
+    const root = cwd.endsWith("/") ? cwd : `${cwd}/`;
+    return p.startsWith("/") && !p.startsWith(root) ? "/" : cwd;
+  }
   const totalAdd = files.reduce((acc, f) => acc + f.added, 0);
   const totalDel = files.reduce((acc, f) => acc + f.removed, 0);
   const allOpen = files.length > 0 && files.every((f) => openMap[f.path]);
@@ -705,6 +735,7 @@ function EditedFilesSection({ files, onOpenFile }: { files: RoundFileChange[]; o
                   className="edited-file"
                   title={tr("点击查看 {path}（完整文件）", { path: f.path })}
                   onClick={() => onOpenFile?.(f.path)}
+                  onContextMenu={(e) => openRevealMenu(e, revealCwdFor(f.path), f.path)}
                 >
                   <FileTypeIcon path={f.path} />
                   <span className="edited-file-path">
@@ -732,6 +763,7 @@ function EditedFilesSection({ files, onOpenFile }: { files: RoundFileChange[]; o
           );
         })}
       </div>
+      {revealMenu}
     </section>
   );
 }
@@ -753,15 +785,15 @@ function formatModelError(raw: string): string {
   return raw;
 }
 
-/** 本轮统计文本行（tokens/s、费用、耗时、工具次数、模型、状态徽标） */
-function RoundStats({ stats: s, showModel = true }: { stats: RoundStatsData; showModel?: boolean }) {
+/** 本轮统计文本行（token 速度仅运行中显示，另含费用、耗时、工具次数、模型、状态徽标） */
+function RoundStats({ stats: s, showModel = true, showTps = false }: { stats: RoundStatsData; showModel?: boolean; showTps?: boolean }) {
   const tr = useT();
   // 主显示纯解码速度（与 magpie 同口径）；含首 token 的平均速度仅放在 tooltip 参考
-  const mainTps = s.outputTps;
+  const mainTps = showTps ? s.outputTps : null;
   const fmtTps = (n: number) => (n >= 100 ? n.toFixed(0) : n.toFixed(1));
   const statTitle = [
-    s.outputTps === null ? "" : `${tr("解码速度（不含首 token 延迟）")} ${fmtTps(s.outputTps)} tokens/s`,
-    s.avgTps === null ? "" : `${tr("平均输出速度（含首 token 延迟）")} ${fmtTps(s.avgTps)} tokens/s`,
+    !showTps || s.outputTps === null ? "" : `${tr("解码速度（不含首 token 延迟）")} ${fmtTps(s.outputTps)} tokens/s`,
+    !showTps || s.avgTps === null ? "" : `${tr("平均输出速度（含首 token 延迟）")} ${fmtTps(s.avgTps)} tokens/s`,
     `${tr("输入")} ${s.input} · ${tr("输出")} ${s.output}`,
     `${tr("缓存读取")} ${s.cacheRead} · ${tr("缓存写入")} ${s.cacheWrite}`,
     `${tr("费用")} $${s.cost.toFixed(6)}`,
@@ -907,6 +939,7 @@ interface MessageRowProps {
   autoCollapse?: boolean;
   /** 所属轮次过程组已折叠：隐藏思考过程与工具卡，仅保留文本回复 */
   hideProcess?: boolean;
+  cwd?: string | null;
   onFork?: (entryId: string) => void;
   onBranchAt?: (entryId: string) => void;
   onLabelsChanged?: () => void;
@@ -924,6 +957,7 @@ const MessageRow = memo(function MessageRow({
   onFork,
   onBranchAt,
   onLabelsChanged,
+  cwd,
   onOpenFile,
   onQuote,
   onToggleBookmark,
@@ -936,9 +970,28 @@ const MessageRow = memo(function MessageRow({
   const entryId = m.entryId;
   const actionable = m.kind === "user" || m.kind === "assistant";
   const copyText = actionable ? messageCopyText(m) : "";
+  const handleCopy = useCallback(() => {
+    if (!copyText) return;
+    void copyToClipboard(copyText).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  }, [copyText]);
   let body: React.ReactNode;
   if (m.kind === "user") {
-    body = <UserMessage text={m.text} images={m.images} entryId={m.entryId} pending={m.pending} onFork={onFork} />;
+    body = (
+      <UserMessage
+        text={m.text}
+        images={m.images}
+        entryId={m.entryId}
+        pending={m.pending}
+        onFork={onFork}
+        copyText={copyText}
+        copied={copied}
+        onCopy={handleCopy}
+      />
+    );
   } else if (m.kind === "divider") {
     body = <EntryDivider label={m.label} detail={m.detail} tone={m.tone} />;
   } else {
@@ -970,13 +1023,7 @@ const MessageRow = memo(function MessageRow({
                   className={`msg-action ${copied ? "copied" : ""}`}
                   title={tr("复制消息")}
                   aria-label={tr("复制消息")}
-                  onClick={() => {
-                    void copyToClipboard(copyText).then((ok) => {
-                      if (!ok) return;
-                      setCopied(true);
-                      window.setTimeout(() => setCopied(false), 1500);
-                    });
-                  }}
+                  onClick={handleCopy}
                 >
                   {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
                 </button>
@@ -1002,7 +1049,7 @@ const MessageRow = memo(function MessageRow({
           )}
         </div>
       )}
-      {meta && meta.files.length > 0 && <EditedFilesSection files={meta.files} onOpenFile={onOpenFile} />}
+      {meta && meta.files.length > 0 && <EditedFilesSection files={meta.files} onOpenFile={onOpenFile} cwd={cwd} />}
       {meta && hasRoundFooter(meta) && (
         // 历史轮次的标签不受本会话运行态限制：标签是追加写入的 label entry，
         // 运行中打标签不影响当前轮生成；只有正在进行中的当前轮由下方 stream-tail 单独禁用
@@ -1797,6 +1844,7 @@ export function ChatThread({
             )}
             <MessageRow
               msgIndex={index}
+              cwd={cwd}
               m={m}
               meta={deferredMeta && index === messages.length - 1 ? undefined : roundMeta.get(index)}
               sessionFile={sessionFile}
@@ -1833,14 +1881,11 @@ export function ChatThread({
             hideLiveProcess={currentRoundCollapsed}
             onLiveReply={handleLiveReply}
           />
-          {deferredMeta && deferredMeta.files.length > 0 && (
-            <EditedFilesSection files={deferredMeta.files} onOpenFile={onOpenFile} />
-          )}
           {(runStatus || deferredMeta) && (
             runStatus && deferredMeta && !deferredMeta.stats.errorMessage ? (
               <div className="run-status-bar">
                 <RunStatusLine kind={runStatus} />
-                <RoundStats stats={deferredMeta.stats} showModel={false} />
+                <RoundStats stats={deferredMeta.stats} showModel={false} showTps />
               </div>
             ) : (
               <div className="stream-tail">

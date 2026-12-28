@@ -158,7 +158,9 @@ export function App() {
     setSavedDirs,
     defaultCwd,
     theme,
+    uiFontSize,
     fontSize,
+    terminalFontSize,
     chatWidth,
     doneSound,
     applyStationPrefs,
@@ -3713,9 +3715,12 @@ export function App() {
       <ContextPanel
         open={panelOpen}
         cwd={current?.cwd ?? null}
+        sessionKey={current?.id ?? null}
+        sessionAliases={sessionIdAliases}
         openRequest={fileOpenRequest}
         onClose={() => setPanelOpen(false)}
         onQuote={quoteToInput}
+        terminalFontSize={terminalFontSize}
       />
 
       {settingsOpen && (
@@ -3730,7 +3735,9 @@ export function App() {
             codeWrap={codeWrap}
             autoCollapse={autoCollapse}
             theme={theme}
+            uiFontSize={uiFontSize}
             fontSize={fontSize}
+            terminalFontSize={terminalFontSize}
             chatWidth={chatWidth}
             doneSound={doneSound}
             initialTab={settingsTab ?? undefined}

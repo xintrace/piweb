@@ -4,7 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { isCoarsePointer } from "../appHelpers";
 import { useT } from "../i18n";
-import { THEME_CHANGE_EVENT } from "../stationPrefs";
+import { THEME_CHANGE_EVENT, TERMINAL_FONT_SIZE_DEFAULT } from "../stationPrefs";
 import { SelectionQuoteButton, placeSelectionQuote, type SelectionQuotePopup } from "./SelectionQuote";
 
 interface TerminalPaneProps {
@@ -12,6 +12,8 @@ interface TerminalPaneProps {
   active: boolean;
   /** 框选终端输出后引用到输入框 */
   onQuote?: (text: string) => void;
+  /** 终端字号（px），变更时自动重排 */
+  fontSize?: number;
 }
 
 type ConnStatus = "idle" | "connecting" | "connected" | "exited" | "error";
@@ -77,8 +79,90 @@ const TERM_THEME_DARK = {
   brightWhite: "#f0f6fc",
 };
 
+const TERM_THEMES: Record<string, typeof TERM_THEME_LIGHT> = {
+  light: TERM_THEME_LIGHT,
+  dark: TERM_THEME_DARK,
+  paper: {
+    ...TERM_THEME_LIGHT,
+    background: "#f4f2ec",
+    foreground: "#353330",
+    cursor: "#353330",
+    cursorAccent: "#f4f2ec",
+    selectionBackground: "#e3dfd2",
+    selectionForeground: "#353330",
+  },
+  sepia: {
+    ...TERM_THEME_LIGHT,
+    background: "#f6f1e6",
+    foreground: "#3b342a",
+    cursor: "#3b342a",
+    cursorAccent: "#f6f1e6",
+    selectionBackground: "#e3d7bd",
+    selectionForeground: "#3b342a",
+    red: "#b83227",
+    green: "#2f7031",
+    yellow: "#92560a",
+    blue: "#1d5fa8",
+    magenta: "#7a3e9d",
+    cyan: "#1b6b70",
+  },
+  sage: {
+    ...TERM_THEME_LIGHT,
+    background: "#e6efe3",
+    foreground: "#28392c",
+    cursor: "#28392c",
+    cursorAccent: "#e6efe3",
+    selectionBackground: "#c6d9c3",
+    selectionForeground: "#28392c",
+    red: "#b33128",
+    green: "#267336",
+    yellow: "#8a5a0b",
+    blue: "#1f6391",
+    magenta: "#6b3d8f",
+    cyan: "#1b6b70",
+  },
+  mist: {
+    ...TERM_THEME_LIGHT,
+    background: "#ebf1f7",
+    foreground: "#2c3947",
+    cursor: "#2c3947",
+    cursorAccent: "#ebf1f7",
+    selectionBackground: "#cdd9e6",
+    selectionForeground: "#2c3947",
+  },
+  dim: {
+    ...TERM_THEME_DARK,
+    background: "#262523",
+    foreground: "#d8d1c5",
+    cursor: "#d8d1c5",
+    cursorAccent: "#262523",
+    selectionBackground: "#43413b",
+    selectionForeground: "#efeae0",
+    black: "#3a3834",
+    red: "#e8928a",
+    green: "#8fc98f",
+    yellow: "#dfb56b",
+    blue: "#8ab4e8",
+    magenta: "#c4a7e7",
+    cyan: "#7fc4c9",
+    white: "#cfc8bc",
+    brightBlack: "#8a8377",
+    brightRed: "#f2a9a1",
+    brightGreen: "#a8dba8",
+    brightYellow: "#ecc887",
+    brightBlue: "#a6c8f2",
+    brightMagenta: "#d5bdef",
+    brightCyan: "#9ad4d8",
+    brightWhite: "#efeae0",
+  },
+};
+
 function currentTermTheme() {
-  return document.documentElement.dataset.theme === "dark" ? TERM_THEME_DARK : TERM_THEME_LIGHT;
+  const el = document.documentElement;
+  return (
+    TERM_THEMES[el.dataset.theme ?? ""] ??
+    (el.dataset.scheme === "dark" ? TERM_THEME_DARK : TERM_THEME_LIGHT)
+  );
 }
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
@@ -124,7 +208,7 @@ function termQuotePopup(term: Terminal): SelectionQuotePopup | null {
   return { text, ...placeSelectionQuote(centerX, topY, bottomY) };
 }
 
-export function TerminalPane({ cwd, active, onQuote }: TerminalPaneProps) {
+export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SIZE_DEFAULT }: TerminalPaneProps) {
   const tr = useT();
   const trRef = useRef(tr);
   trRef.current = tr;
@@ -372,7 +456,7 @@ export function TerminalPane({ cwd, active, onQuote }: TerminalPaneProps) {
 
     const term = new Terminal({
       cursorBlink: true,
-      fontSize: 12,
+      fontSize,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
       lineHeight: 1.35,
       scrollback: 5000,
@@ -449,6 +533,18 @@ export function TerminalPane({ cwd, active, onQuote }: TerminalPaneProps) {
     window.addEventListener(THEME_CHANGE_EVENT, sync);
     return () => window.removeEventListener(THEME_CHANGE_EVENT, sync);
   }, []);
+
+  // 调整终端字号后同步 xterm 并重新适配列数/行数
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term || term.options.fontSize === fontSize) return;
+    term.options.fontSize = fontSize;
+    try {
+      fitRef.current?.fit();
+    } catch (e) {
+      void e;
+    }
+  }, [fontSize]);
 
   // 首次切到终端页签时才创建 PTY，避免为每个会话启动 shell
   // biome-ignore lint/correctness/useExhaustiveDependencies: 仅在激活状态或 cwd 变化时启动/聚焦

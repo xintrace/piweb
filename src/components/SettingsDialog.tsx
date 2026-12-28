@@ -43,9 +43,18 @@ import {
   FONT_SIZE_DEFAULT,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
+  TERMINAL_FONT_SIZE_DEFAULT,
+  TERMINAL_FONT_SIZE_MAX,
+  TERMINAL_FONT_SIZE_MIN,
+  UI_FONT_SIZE_DEFAULT,
+  UI_FONT_SIZE_MAX,
+  UI_FONT_SIZE_MIN,
   clampChatWidth,
   clampFontSize,
+  clampTerminalFontSize,
+  clampUiFontSize,
   readThemePreference,
+  THEME_META,
   type StationPrefsPatch,
   type DoneSoundMode,
   type ThemePreference,
@@ -76,7 +85,9 @@ interface SettingsDialogProps {
   codeWrap: boolean;
   autoCollapse: boolean;
   theme: ThemePreference;
+  uiFontSize: number;
   fontSize: number;
+  terminalFontSize: number;
   chatWidth: number;
   doneSound: DoneSoundMode;
   /** 打开时默认定位的页签（如引导页结束后的「模型」） */
@@ -517,7 +528,9 @@ export function SettingsDialog({
   codeWrap,
   autoCollapse,
   theme,
+  uiFontSize,
   fontSize,
+  terminalFontSize,
   chatWidth,
   doneSound,
   initialTab,
@@ -1022,7 +1035,9 @@ export function SettingsDialog({
       codeWrap: false,
       autoCollapse: false,
       theme: "auto",
+      uiFontSize: UI_FONT_SIZE_DEFAULT,
       fontSize: FONT_SIZE_DEFAULT,
+      terminalFontSize: TERMINAL_FONT_SIZE_DEFAULT,
       chatWidth: CHAT_WIDTH_DEFAULT,
       doneSound: "always",
     });
@@ -1239,25 +1254,88 @@ export function SettingsDialog({
     return (
       <>
         <div className="set-fields">
-          <div className="set-field">
+          <div className="set-field free theme-field">
             <div className="set-field-head">
               <span className="set-field-label">{tr("外观主题")}</span>
-              <HintDot text={tr("跟随系统会随操作系统深浅色设置自动切换，保存在当前浏览器。")} />
+              <HintDot text={tr("护眼主题采用低饱和柔和底色；跟随系统会随操作系统深浅色设置自动切换，保存在当前浏览器。")} />
             </div>
             <div className="set-field-control">
-              <SettingSelect
-                value={theme}
-                options={[
-                  { value: "auto", label: tr("跟随系统") },
-                  { value: "light", label: tr("浅色") },
-                  { value: "dark", label: tr("深色") },
-                ]}
-                onChange={(v) => {
-                  onApplyStation({ theme: readThemePreference(v) });
+              <div className="theme-grid" role="group" aria-label={tr("外观主题")}>
+                {THEME_META.map((meta) => {
+                  const active = theme === meta.id;
+                  const isAuto = meta.scheme === "auto";
+                  const previewBg = isAuto
+                    ? "linear-gradient(90deg, #fafafa 0 50%, #212226 50% 100%)"
+                    : meta.bg;
+                  return (
+                    <button
+                      key={meta.id}
+                      type="button"
+                      className={`theme-card${active ? " on" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        onApplyStation({ theme: readThemePreference(meta.id) });
+                        setStationMsg(null);
+                      }}
+                    >
+                      <span className="theme-preview" style={{ background: previewBg }}>
+                        {isAuto ? (
+                          <span className="theme-preview-pair">
+                            <span className="theme-preview-mini" style={{ background: "#ffffff" }}>
+                              <span className="theme-preview-line" style={{ background: "#1f2328", width: "75%" }} />
+                              <span className="theme-preview-accent" style={{ background: "#2563eb" }} />
+                            </span>
+                            <span className="theme-preview-mini" style={{ background: "#2b2d34" }}>
+                              <span className="theme-preview-line" style={{ background: "#e6e8ec", width: "75%" }} />
+                              <span className="theme-preview-accent" style={{ background: "#7cb0ff" }} />
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="theme-preview-panel" style={{ background: meta.panel }}>
+                            <span className="theme-preview-line" style={{ background: meta.text, width: "72%" }} />
+                            <span className="theme-preview-line" style={{ background: meta.text, width: "48%", opacity: 0.55 }} />
+                            <span className="theme-preview-accent" style={{ background: meta.accent }} />
+                          </span>
+                        )}
+                      </span>
+                      <span className="theme-card-name">
+                        <span>{tr(meta.label)}</span>
+                        {active && <CheckIcon />}
+                      </span>
+                      <span className="theme-card-sub">{tr(meta.sub)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+          <div className="set-field">
+            <div className="set-field-head">
+              <span className="set-field-label">{tr("界面字号")}</span>
+              <HintDot text={tr("整体缩放侧栏、工具栏、设置等界面文字（12–18px）；聊天正文与终端由各自字号单独控制。")} />
+            </div>
+            <div className="set-field-control set-range-control">
+              <input
+                type="range"
+                min={UI_FONT_SIZE_MIN}
+                max={UI_FONT_SIZE_MAX}
+                step={1}
+                value={uiFontSize}
+                onChange={(e) => {
+                  onApplyStation({ uiFontSize: clampUiFontSize(Number(e.target.value)) });
                   setStationMsg(null);
                 }}
-                ariaLabel={tr("外观主题")}
+                aria-label={tr("界面字号")}
               />
+              <output className="set-range-value">{uiFontSize}px</output>
+              <button
+                type="button"
+                className="set-mini-btn"
+                disabled={uiFontSize === UI_FONT_SIZE_DEFAULT}
+                onClick={() => onApplyStation({ uiFontSize: UI_FONT_SIZE_DEFAULT })}
+              >
+                {tr("重置")}
+              </button>
             </div>
           </div>
           <div className="set-field">
@@ -1284,6 +1362,35 @@ export function SettingsDialog({
                 className="set-mini-btn"
                 disabled={fontSize === FONT_SIZE_DEFAULT}
                 onClick={() => onApplyStation({ fontSize: FONT_SIZE_DEFAULT })}
+              >
+                {tr("重置")}
+              </button>
+            </div>
+          </div>
+          <div className="set-field">
+            <div className="set-field-head">
+              <span className="set-field-label">{tr("终端字号")}</span>
+              <HintDot text={tr("调整终端文字大小（10–20px），修改后终端会自动重排。")} />
+            </div>
+            <div className="set-field-control set-range-control">
+              <input
+                type="range"
+                min={TERMINAL_FONT_SIZE_MIN}
+                max={TERMINAL_FONT_SIZE_MAX}
+                step={1}
+                value={terminalFontSize}
+                onChange={(e) => {
+                  onApplyStation({ terminalFontSize: clampTerminalFontSize(Number(e.target.value)) });
+                  setStationMsg(null);
+                }}
+                aria-label={tr("终端字号")}
+              />
+              <output className="set-range-value">{terminalFontSize}px</output>
+              <button
+                type="button"
+                className="set-mini-btn"
+                disabled={terminalFontSize === TERMINAL_FONT_SIZE_DEFAULT}
+                onClick={() => onApplyStation({ terminalFontSize: TERMINAL_FONT_SIZE_DEFAULT })}
               >
                 {tr("重置")}
               </button>

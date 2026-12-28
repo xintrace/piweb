@@ -5,6 +5,7 @@ import { ArrowDownIcon, ArrowUpIcon, CloseIcon, DiffIcon, EyeIcon, FileIcon } fr
 import { Markdown } from "../markdown";
 import { useT } from "../i18n";
 import { SelectionQuoteButton, useDomSelectionQuote } from "./SelectionQuote";
+import { useRevealInFinderMenu } from "./RevealInFinderMenu";
 
 function isMarkdownPath(path: string): boolean {
   return /\.(md|markdown|mdx)$/i.test(path);
@@ -256,6 +257,7 @@ export function FileViewer({
   onQuote?: (text: string) => void;
 }) {
   const tr = useT();
+  const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
   const [text, setText] = useState<string | null>(null);
   const [binary, setBinary] = useState(false);
   const [diff, setDiff] = useState<string | null>(null);
@@ -514,7 +516,7 @@ export function FileViewer({
   return (
     <div className="viewer">
       <div className="viewer-head">
-        <span className="viewer-path" title={path}>
+        <span className="viewer-path" title={path} onContextMenu={(e) => openRevealMenu(e, cwd, path)}>
           <FileIcon size={12} />
           {path}
         </span>
@@ -652,6 +654,7 @@ export function FileViewer({
           ))}
       </div>
       {quotePopup && onQuote && <SelectionQuoteButton popup={quotePopup} onQuote={applyQuote} />}
+      {revealMenu}
     </div>
   );
 }

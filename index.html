@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="description" content="piweb — 简洁轻量的 pi coding agent 本地客户端" />
     <meta name="theme-color" content="#fafafa" />
-    <script>(function(){var p="auto";try{var v=localStorage.getItem("pi-station:theme");if(v==="light"||v==="dark"||v==="auto")p=v;}catch(e){}var d=p==="dark"||(p==="auto"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;r.dataset.theme=d?"dark":"light";r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";r.style.background=d?"#1a1b1e":"#fafafa";})();</script>
+    <script>(function(){var p="auto";var m={light:["light","#fafafa"],dark:["dark","#1a1b1e"],paper:["light","#f4f2ec"],sepia:["light","#f3ede0"],sage:["light","#dfeadf"],mist:["light","#e6ecf2"],dim:["dark","#262523"]};try{var v=localStorage.getItem("pi-station:theme");if(v)p=v;}catch(e){}if(p==="auto"||!Object.prototype.hasOwnProperty.call(m,p)){p=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}var t=m[p];var d=t[0]==="dark";var r=document.documentElement;r.dataset.theme=p;r.dataset.scheme=t[0];r.classList.toggle("dark",d);r.style.colorScheme=t[0];r.style.background=t[1];var f=14;try{var u=localStorage.getItem("pi-station:ui-font-size");if(u!==null){var n=Number(u);if(Number.isFinite(n))f=Math.min(18,Math.max(12,Math.round(n)));}}catch(e){}r.style.setProperty("--ui-scale",String(f/14));})();</script>
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" href="/favicon.png" />

@@ -16,6 +16,7 @@ import { runGit } from "./server/git.mjs";
 import { getVersions } from "./server/versions.mjs";
 import { markPiUnavailable, piUnavailableMessage, probePiStatus } from "./server/pi-status.mjs";
 import { listProjectFiles, rankProjectFiles } from "./server/project-files.mjs";
+import { revealPathInFileManager } from "./server/reveal.mjs";
 import { createProviderService } from "./server/providers.mjs";
 import { createModelsConfigService } from "./server/models-config.mjs";
 import { createSseChannel, createDeltaCoalescer, diffSessionList } from "./server/sse-stream.mjs";
@@ -1062,6 +1063,9 @@ const server = createServer(async (req, res) => {
     });
     return json(res, 200, payload);
   }
+
+  // 未匹配的 /api/ 请求返回 JSON 404，避免回退到 index.html 让前端误判为成功
+  if (path.startsWith("/api/")) return json(res, 404, { error: "unknown api route" });
 
   // 静态文件（dist），并限制在 DIST 目录内；带 hash 的资源长期缓存，文本资源 gzip
   const rel = path === "/" ? "index.html" : path.replace(/^\/+/, "");
@@ -2899,6 +2903,27 @@ async function handleRequest(req, res, url, path) {
         });
       });
       return json(res, 200, out);
+    } catch (e) {
+      return json(res, 500, { error: String(e?.message ?? e) });
+    }
+  }
+
+  // 在主机文件管理器（macOS Finder / Windows 资源管理器）中定位文件
+  if (path === "/api/fs/reveal" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+      let cwd = "";
+      try { cwd = await normalizeCwd(body?.cwd); } catch { return json(res, 400, { error: "cwd 不存在" }); }
+      const rel = typeof body?.path === "string" ? body.path : "";
+      if (!rel) return json(res, 400, { error: "path required" });
+      const root = await realpathSafe(cwd);
+      const target = await realpathSafe(resolve(cwd, rel)).catch(() => null);
+      if (!target) return json(res, 404, { error: "path not found" });
+      if (!isWithin(root, target)) return json(res, 403, { error: "path outside cwd" });
+      const st = await stat(target).catch(() => null);
+      if (!st) return json(res, 404, { error: "path not found" });
+      await revealPathInFileManager(target);
+      return json(res, 200, { ok: true });
     } catch (e) {
       return json(res, 500, { error: String(e?.message ?? e) });
     }

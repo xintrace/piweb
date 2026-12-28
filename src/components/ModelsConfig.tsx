@@ -236,7 +236,7 @@ const inputStyle = {
   border: "1px solid var(--border)",
   borderRadius: 5,
   color: "var(--text)",
-  fontSize: 12,
+  fontSize: "calc(12px * var(--ui-scale))",
   outline: "none",
   width: "100%",
   boxSizing: "border-box" as const,
@@ -334,7 +334,7 @@ function Select({ value, onChange, options, required }: { value: string; onChang
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12, color: "var(--text-muted)" }}>
+    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)" }}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)}
         style={{ width: 13, height: 13, accentColor: "var(--accent)", cursor: "pointer" }} />
       {label}
@@ -473,7 +473,7 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
         <TextInput value={editingName} onChange={onEditingNameChange} placeholder="provider-id" mono />
         {editingName !== name && editingName.trim() && (
           <button onClick={() => onRename(editingName.trim())}
-            style={{ marginTop: 4, padding: "3px 10px", background: "var(--accent)", border: "none", borderRadius: 4, color: "var(--accent-contrast)", cursor: "pointer", fontSize: 11, alignSelf: "flex-start" }}>
+            style={{ marginTop: 4, padding: "3px 10px", background: "var(--accent)", border: "none", borderRadius: 4, color: "var(--accent-contrast)", cursor: "pointer", fontSize: "calc(11px * var(--ui-scale))", alignSelf: "flex-start" }}>
              {t("重命名")}
           </button>
         )}
@@ -514,7 +514,7 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
             style={{
               alignSelf: "flex-start", height: 30, padding: "0 12px", border: "1px solid var(--border)", borderRadius: 5,
               background: "var(--bg-panel)", color: discoveryState.phase === "loading" ? "var(--text-dim)" : "var(--text-muted)",
-              cursor: discoveryState.phase === "loading" ? "not-allowed" : "pointer", fontSize: 11,
+              cursor: discoveryState.phase === "loading" ? "not-allowed" : "pointer", fontSize: "calc(11px * var(--ui-scale))",
             }}
           >
             {discoveryState.phase === "loading" ? t("正在导入模型…") : t("导入模型…")}
@@ -522,7 +522,7 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
         )}
 
         {discoveryState.phase === "error" && (
-          <div style={{ padding: "7px 9px", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 5, color: "var(--danger)", fontSize: 11, lineHeight: 1.4 }}>
+          <div style={{ padding: "7px 9px", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 5, color: "var(--danger)", fontSize: "calc(11px * var(--ui-scale))", lineHeight: 1.4 }}>
             {discoveryState.message}
           </div>
         )}
@@ -543,7 +543,7 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
                   minHeight: 32, padding: "5px 9px", display: "flex", alignItems: "center", gap: 8,
                   position: "sticky", top: 0, zIndex: 1, borderBottom: "1px solid var(--border)",
                   background: "var(--bg)", cursor: selectableShownIds.length ? "pointer" : "default",
-                  color: "var(--text-muted)", fontSize: 10, fontWeight: 600,
+                  color: "var(--text-muted)", fontSize: "calc(10px * var(--ui-scale))", fontWeight: 600,
                 }}
               >
                 <input
@@ -557,7 +557,7 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
                 {t("选择当前结果")}
               </label>
               {shownDiscoveredModels.length === 0 ? (
-                <div style={{ padding: 12, color: "var(--text-dim)", fontSize: 11 }}>{t("没有匹配的模型。")}</div>
+                <div style={{ padding: 12, color: "var(--text-dim)", fontSize: "calc(11px * var(--ui-scale))" }}>{t("没有匹配的模型。")}</div>
               ) : shownDiscoveredModels.map((model, index) => {
                 const alreadyAdded = existingModelIds.has(model.id);
                 const checked = selectedModelIds.includes(model.id);
@@ -578,17 +578,17 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
                       style={{ width: 13, height: 13, accentColor: "var(--accent)", flexShrink: 0 }}
                     />
                     <span style={{ minWidth: 0, flex: 1 }}>
-                      <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)", fontSize: 11 }}>{model.name ?? model.id}</span>
-                      {model.name && <code style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)", fontSize: 10, fontFamily: "var(--font-mono)" }}>{model.id}</code>}
+                      <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)", fontSize: "calc(11px * var(--ui-scale))" }}>{model.name ?? model.id}</span>
+                      {model.name && <code style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)", fontSize: "calc(10px * var(--ui-scale))", fontFamily: "var(--font-mono)" }}>{model.id}</code>}
                     </span>
-                    {alreadyAdded && <span style={{ color: "var(--text-dim)", fontSize: 10 }}>{t("已添加")}</span>}
+                    {alreadyAdded && <span style={{ color: "var(--text-dim)", fontSize: "calc(10px * var(--ui-scale))" }}>{t("已添加")}</span>}
                   </label>
                 );
               })}
             </div>
 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span title={discoveryState.endpoint} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)", fontSize: 10 }}>
+              <span title={discoveryState.endpoint} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)", fontSize: "calc(10px * var(--ui-scale))" }}>
                 {filteredDiscoveredModels.length > shownDiscoveredModels.length
                   ? t("显示前 {shown} 个，共 {total} 个", { shown: shownDiscoveredModels.length, total: filteredDiscoveredModels.length })
                   : t("已获取 {count} 个模型", { count: discoveryState.models.length })}
@@ -596,7 +596,7 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
               <button
                 onClick={addSelectedModels}
                 disabled={selectedCount === 0}
-                style={{ height: 28, padding: "0 11px", border: "none", borderRadius: 5, background: selectedCount ? "var(--accent)" : "var(--bg-panel)", color: selectedCount ? "var(--accent-contrast)" : "var(--text-dim)", cursor: selectedCount ? "pointer" : "not-allowed", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" }}
+                style={{ height: 28, padding: "0 11px", border: "none", borderRadius: 5, background: selectedCount ? "var(--accent)" : "var(--bg-panel)", color: selectedCount ? "var(--accent-contrast)" : "var(--text-dim)", cursor: selectedCount ? "pointer" : "not-allowed", fontSize: "calc(11px * var(--ui-scale))", fontWeight: 600, whiteSpace: "nowrap" }}
               >
                 {selectedCount
                   ? t("添加所选模型（{count}）", { count: selectedCount })
@@ -657,7 +657,7 @@ function ThinkingLevelMapEditor({
 
         const btnBase: React.CSSProperties = {
           padding: "4px 10px",
-          fontSize: 10,
+          fontSize: "calc(10px * var(--ui-scale))",
           border: "none",
           cursor: "pointer",
           fontWeight: 400,
@@ -693,7 +693,7 @@ function ThinkingLevelMapEditor({
             <div style={{ display: "flex", alignItems: "center", gap: 5, width: 68, flexShrink: 0 }}>
               <span style={{ width: 6, height: 6, borderRadius: "50%", background: color, flexShrink: 0, opacity: state === "null" ? 0.3 : 1 }} />
               <span style={{
-                fontSize: 11,
+                fontSize: "calc(11px * var(--ui-scale))",
                 fontFamily: "var(--font-mono)",
                 color: state === "null" ? "var(--text-dim)" : "var(--text-muted)",
                 textDecoration: state === "null" ? "line-through" : "none",
@@ -737,7 +737,7 @@ function ThinkingLevelMapEditor({
                   outline: "none",
                   color: state === "string" ? "var(--text)" : "var(--text-dim)",
                   fontFamily: "var(--font-mono)",
-                  fontSize: 11,
+                  fontSize: "calc(11px * var(--ui-scale))",
                   padding: "4px 7px",
                   transition: "background 0.1s, color 0.1s",
                 }}
@@ -780,7 +780,7 @@ function SamplingParamsEditor({ field, label, placeholder, value, onChange }: {
           <button
             type="button"
             onClick={() => onChange(undefined)}
-            style={{ fontSize: 10, padding: "2px 5px", background: "none", border: "none", color: "var(--text-dim)", cursor: "pointer" }}
+            style={{ fontSize: "calc(10px * var(--ui-scale))", padding: "2px 5px", background: "none", border: "none", color: "var(--text-dim)", cursor: "pointer" }}
           >
             {t("全部清除")}
           </button>
@@ -800,12 +800,12 @@ function SamplingParamsEditor({ field, label, placeholder, value, onChange }: {
         style={{
           ...inputStyle,
           fontFamily: "var(--font-mono)",
-          fontSize: 11,
+          fontSize: "calc(11px * var(--ui-scale))",
           resize: "vertical",
           ...(invalid ? { borderColor: "var(--danger)" } : {}),
         }}
       />
-      <code style={{ fontSize: 10, color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>{field}</code>
+      <code style={{ fontSize: "calc(10px * var(--ui-scale))", color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>{field}</code>
     </div>
   );
 }
@@ -869,7 +869,7 @@ function HeaderListEditor({ headers, onChange }: {
     borderRadius: 4,
     color: "var(--danger)",
     cursor: "pointer",
-    fontSize: 11,
+    fontSize: "calc(11px * var(--ui-scale))",
     lineHeight: 1,
   } satisfies React.CSSProperties;
   return (
@@ -887,7 +887,7 @@ function HeaderListEditor({ headers, onChange }: {
         ...current,
         { id: nextRowIdRef.current++, name: "", value: "" },
       ])}
-        style={{ padding: "5px 9px", background: "none", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text-muted)", cursor: "pointer", fontSize: 11, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, alignSelf: "flex-start" }}>
+        style={{ padding: "5px 9px", background: "none", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text-muted)", cursor: "pointer", fontSize: "calc(11px * var(--ui-scale))", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, alignSelf: "flex-start" }}>
         + {t("添加 Header")}
       </button>
     </div>
@@ -1198,7 +1198,7 @@ function ModelDetail({
                 borderRadius: 4,
                 background: testState.phase === "error" ? "#fee2e2" : testState.phase === "success" ? "#dcfce7" : "#e5e7eb",
                 color: "#111827",
-                fontSize: 11,
+                fontSize: "calc(11px * var(--ui-scale))",
                 display: "inline-flex",
                 alignItems: "center",
                 whiteSpace: "nowrap",
@@ -1244,7 +1244,7 @@ function ModelDetail({
               background: "var(--bg-panel)",
               color: !model.id.trim() || catalogState.phase === "loading" ? "var(--text-dim)" : "var(--text-muted)",
               cursor: !model.id.trim() || catalogState.phase === "loading" ? "not-allowed" : "pointer",
-              fontSize: 11,
+              fontSize: "calc(11px * var(--ui-scale))",
             }}
           >
             {catalogState.phase === "loading" ? t("正在填入模型信息…") : t("填入模型信息")}
@@ -1253,7 +1253,7 @@ function ModelDetail({
             href="https://github.com/anomalyco/models.dev"
             target="_blank"
             rel="noreferrer"
-            style={{ marginLeft: "auto", color: "var(--text-dim)", fontSize: 10, textDecoration: "none" }}
+            style={{ marginLeft: "auto", color: "var(--text-dim)", fontSize: "calc(10px * var(--ui-scale))", textDecoration: "none" }}
           >
             {t("来源：models.dev ↗")}
           </a>
@@ -1264,7 +1264,7 @@ function ModelDetail({
             aria-live="polite"
             style={{
               marginTop: 8, display: "flex", alignItems: "center",
-              justifyContent: "space-between", gap: 8, color: catalogStatusColor, fontSize: 10,
+              justifyContent: "space-between", gap: 8, color: catalogStatusColor, fontSize: "calc(10px * var(--ui-scale))",
             }}
           >
             <span
@@ -1276,7 +1276,7 @@ function ModelDetail({
             {catalogUndoRef.current && (
               <button
                 onClick={undoCatalogFill}
-                style={{ flexShrink: 0, padding: "0 2px", border: "none", background: "none", color: "var(--accent)", cursor: "pointer", fontSize: 10 }}
+                style={{ flexShrink: 0, padding: "0 2px", border: "none", background: "none", color: "var(--accent)", cursor: "pointer", fontSize: "calc(10px * var(--ui-scale))" }}
               >
                 {t("撤销")}
               </button>
@@ -1301,7 +1301,7 @@ function ModelDetail({
             type="button"
             onClick={toggleCostEditing}
             aria-expanded={costEditing}
-            style={{ padding: "2px 4px", border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", fontSize: 10 }}
+            style={{ padding: "2px 4px", border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", fontSize: "calc(10px * var(--ui-scale))" }}
           >
             {costEditing ? t("完成") : t("编辑价格")}
           </button>
@@ -1319,7 +1319,7 @@ function ModelDetail({
         </div>
 
         <div style={{ marginTop: 16 }}>
-          <div style={{ fontSize: 10, color: "var(--text-dim)", fontWeight: 600, textTransform: "uppercase" }}>
+          <div style={{ fontSize: "calc(10px * var(--ui-scale))", color: "var(--text-dim)", fontWeight: 600, textTransform: "uppercase" }}>
             {t("每百万 tokens 价格")}
           </div>
           {costEditing ? (
@@ -1330,7 +1330,7 @@ function ModelDetail({
                 </ConfigField>
               ))}
               {hasModelCostDraftValue(costDraft) && !parseCompleteModelCost(costDraft) && (
-                <div aria-live="polite" style={{ gridColumn: "1 / -1", color: "var(--warning)", fontSize: 10 }}>
+                <div aria-live="polite" style={{ gridColumn: "1 / -1", color: "var(--warning)", fontSize: "calc(10px * var(--ui-scale))" }}>
                   {t("请输入有效的非负价格；留空项将按 0 保存。")}
                 </div>
               )}
@@ -1341,8 +1341,8 @@ function ModelDetail({
                 const missing = model.cost?.[key] === undefined;
                 return (
                   <div key={key} style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 10, color: "var(--text-dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
-                    <div style={{ marginTop: 3, color: missing ? "var(--text-dim)" : "var(--text)", fontSize: 12, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
+                    <div style={{ fontSize: "calc(10px * var(--ui-scale))", color: "var(--text-dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
+                    <div style={{ marginTop: 3, color: missing ? "var(--text-dim)" : "var(--text)", fontSize: "calc(12px * var(--ui-scale))", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
                       {formatCost(key)}
                     </div>
                   </div>
@@ -1366,8 +1366,8 @@ function ModelDetail({
           }}
         >
           <span style={{ minWidth: 0 }}>
-            <span style={{ display: "block", fontSize: 11, fontWeight: 600 }}>{t("高级设置")}</span>
-            <span style={{ display: "block", marginTop: 3, color: "var(--text-dim)", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span style={{ display: "block", fontSize: "calc(11px * var(--ui-scale))", fontWeight: 600 }}>{t("高级设置")}</span>
+            <span style={{ display: "block", marginTop: 3, color: "var(--text-dim)", fontSize: "calc(10px * var(--ui-scale))", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {advancedSummary}
             </span>
           </span>
@@ -1403,7 +1403,7 @@ function ModelDetail({
                 headers={model.headers}
                 onChange={(headers) => set("headers", headers)}
               />
-              <span style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+              <span style={{ fontSize: "calc(10px * var(--ui-scale))", color: "var(--text-dim)", marginTop: 2 }}>
                 {t("覆盖 Provider 的同名 Header。")}
               </span>
             </ConfigField>
@@ -1416,11 +1416,11 @@ function ModelDetail({
                   placeholder={String(DEFAULT_IMAGE_MAX_BYTES)}
                   invalid={parsedImageLimit === undefined && imageLimit !== undefined}
                 />
-                <span style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+                <span style={{ fontSize: "calc(10px * var(--ui-scale))", color: "var(--text-dim)", marginTop: 2 }}>
                   {parsedImageLimit !== undefined && `${formatImageBytes(parsedImageLimit)} · `}
                   {t("单张图片 base64 后的上限，留空使用默认 {size}。", { size: formatImageBytes(DEFAULT_IMAGE_MAX_BYTES) })}
                 </span>
-                <code style={{ fontSize: 10, color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
+                <code style={{ fontSize: "calc(10px * var(--ui-scale))", color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
                   inputLimits.images.resize.maxBytes
                 </code>
               </ConfigField>
@@ -1446,7 +1446,7 @@ function ModelDetail({
                       checked={effectiveCompat(provider, model)["forceAdaptiveThinking"] === true}
                       onChange={(v) => onChange(setCompatFlag(model, "forceAdaptiveThinking", v, provider.compat?.["forceAdaptiveThinking"] === true))}
                     />
-                    <code style={{ fontSize: 10, color: "var(--text-dim)", fontFamily: "var(--font-mono)", paddingLeft: 19 }}>
+                    <code style={{ fontSize: "calc(10px * var(--ui-scale))", color: "var(--text-dim)", fontFamily: "var(--font-mono)", paddingLeft: 19 }}>
                       compat.forceAdaptiveThinking
                     </code>
                   </div>
@@ -1458,7 +1458,7 @@ function ModelDetail({
                       <button
                         type="button"
                         onClick={() => set("thinkingLevelMap", undefined)}
-                        style={{ fontSize: 10, padding: "2px 5px", background: "none", border: "none", color: "var(--text-dim)", cursor: "pointer" }}
+                        style={{ fontSize: "calc(10px * var(--ui-scale))", padding: "2px 5px", background: "none", border: "none", color: "var(--text-dim)", cursor: "pointer" }}
                       >
                         {t("全部清除")}
                       </button>
@@ -1666,7 +1666,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings, onSw
         <ConfigDetailActions>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ width: 7, height: 7, borderRadius: "50%", background: provider.loggedIn ? "var(--success)" : "var(--border)", display: "inline-block" }} />
-            <span style={{ fontSize: 11, color: provider.loggedIn ? "var(--success)" : "var(--text-dim)" }}>
+            <span style={{ fontSize: "calc(11px * var(--ui-scale))", color: provider.loggedIn ? "var(--success)" : "var(--text-dim)" }}>
                {provider.loggedIn ? t("已连接") : t("未连接")}
             </span>
           </div>
@@ -1712,17 +1712,17 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings, onSw
       <div style={{ minHeight: provider.loggedIn && loginState.phase === "idle" ? 0 : 48 }}>
         {loginState.phase === "idle" && (
           !provider.loggedIn && (
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+            <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)", lineHeight: 1.5 }}>
               {t("连接你的 {provider} 账号。", { provider: provider.name })}
             </p>
           )
         )}
         {loginState.phase === "connecting" && (
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>{t("正在打开浏览器…")}</p>
+            <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)" }}>{t("正在打开浏览器…")}</p>
         )}
         {loginState.phase === "select" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+            <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)", lineHeight: 1.5 }}>
               {piText(loginState.message)}
             </p>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -1730,7 +1730,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings, onSw
                 <button
                   key={option.id}
                   onClick={() => submitSelection(loginState.token, option.id)}
-                  style={{ padding: "6px 9px", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text)", cursor: "pointer", fontSize: 12, textAlign: "left" }}
+                  style={{ padding: "6px 9px", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text)", cursor: "pointer", fontSize: "calc(12px * var(--ui-scale))", textAlign: "left" }}
                 >
                   {piText(option.label)}
                 </button>
@@ -1741,7 +1741,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings, onSw
         {loginNotes.length > 0 && loginState.phase !== "idle" && loginState.phase !== "success" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
             {loginNotes.map((note, index) => (
-              <p key={index} style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+              <p key={index} style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)", lineHeight: 1.5 }}>
                 {piText(note.message)}
                 {note.links.map((link) => {
                   const href = oauthInfoLink(link.url);
@@ -1779,13 +1779,13 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings, onSw
         )}
         {loginState.phase === "device_code" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+            <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)", lineHeight: 1.5 }}>
               {t("打开验证页面，输入下面的代码：")}
             </p>
-            <div style={{ padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text)", fontSize: 16, fontWeight: 700, fontFamily: "var(--font-mono)", letterSpacing: 0 }}>
+            <div style={{ padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text)", fontSize: "calc(16px * var(--ui-scale))", fontWeight: 700, fontFamily: "var(--font-mono)", letterSpacing: 0 }}>
               {loginState.userCode}
             </div>
-            <p style={{ margin: 0, fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
+            <p style={{ margin: 0, fontSize: "calc(11px * var(--ui-scale))", color: "var(--text-dim)", lineHeight: 1.5 }}>
               <a href={loginState.verificationUri} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", wordBreak: "break-all" }}>
                 {loginState.verificationUri}
               </a>
@@ -1794,13 +1794,13 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings, onSw
           </div>
         )}
         {loginState.phase === "progress" && (
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>{piText(loginState.message)}</p>
+          <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)" }}>{piText(loginState.message)}</p>
         )}
         {loginState.phase === "success" && (
-             <p style={{ margin: 0, fontSize: 12, color: "var(--success)" }}>{t("连接成功。")}</p>
+             <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--success)" }}>{t("连接成功。")}</p>
         )}
         {loginState.phase === "error" && (
-          <p style={{ margin: 0, fontSize: 12, color: "var(--danger)" }}>{loginState.message}</p>
+          <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--danger)" }}>{loginState.message}</p>
         )}
       </div>
 
@@ -1890,7 +1890,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, onS
         <ConfigDetailActions>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ width: 7, height: 7, borderRadius: "50%", background: statusColor ?? "var(--border)", display: "inline-block" }} />
-            <span style={{ fontSize: 11, color: statusColor ?? "var(--text-dim)" }}>
+            <span style={{ fontSize: "calc(11px * var(--ui-scale))", color: statusColor ?? "var(--text-dim)" }}>
                {provider.configured ? configuredText : provider.unresolved ? t("已保存的 API Key 无法解析") : t("未配置")}
             </span>
           </div>
@@ -1923,7 +1923,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, onS
         </label>
       )}
       {!llama && !hasKey && (
-        <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+        <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)", lineHeight: 1.5 }}>
           {provider.modelCount === 1
             ? t("输入 {provider} 的 API Key，即可启用 1 个模型。", { provider: provider.displayName })
             : t("输入 {provider} 的 API Key，即可启用 {count} 个模型。", { provider: provider.displayName, count: provider.modelCount })}
@@ -1954,7 +1954,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, onS
             border: "none", borderRadius: 5,
             color: savedOk ? "#fff" : canSave ? "var(--accent-contrast)" : "var(--text-dim)",
             cursor: (saving || !canSave || savedOk) ? "not-allowed" : "pointer",
-            fontSize: 12, fontWeight: 600, flexShrink: 0,
+            fontSize: "calc(12px * var(--ui-scale))", fontWeight: 600, flexShrink: 0,
             display: "flex", alignItems: "center", gap: 5,
           }}
         >
@@ -1967,7 +1967,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, onS
         </button>
       </div>
 
-      {error && <p style={{ margin: 0, fontSize: 12, color: "var(--danger)" }}>{error}</p>}
+      {error && <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--danger)" }}>{error}</p>}
 
       {provider.configured && (
         <EnabledModelsSection
@@ -2073,7 +2073,7 @@ function AddProviderInline({
 
       {tab === "custom" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+          <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)", lineHeight: 1.5 }}>
             {t("添加兼容 OpenAI / Anthropic 协议的自定义端点，保存后可在详情中拉取模型。")}
           </p>
           <ConfigField label={t("Provider ID")}>
@@ -2092,7 +2092,7 @@ function AddProviderInline({
           <ConfigField label="API">
             <Select value={api} onChange={setApi} options={API_OPTIONS} required />
           </ConfigField>
-          {customError && <p style={{ margin: 0, fontSize: 12, color: "var(--danger)" }}>{customError}</p>}
+          {customError && <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--danger)" }}>{customError}</p>}
           <div>
             <ConfigButton
               variant="primary"
@@ -2105,18 +2105,18 @@ function AddProviderInline({
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+          <p style={{ margin: 0, fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)", lineHeight: 1.5 }}>
             {t("选择内置供应商：订阅服务通过浏览器 OAuth 登录，API Key 服务填写密钥启用。")}
           </p>
           <TextInput value={search} onChange={setSearch} placeholder={t("搜索 Provider…")} />
           {authListError && (
-            <div className="set-banner warn" style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>
+            <div className="set-banner warn" style={{ fontSize: "calc(12px * var(--ui-scale))", display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ flex: 1 }}>{authListError}</span>
               {onRetryAuthList && <ConfigButton size="small" onClick={onRetryAuthList}>{t("重试")}</ConfigButton>}
             </div>
           )}
           {availableOAuth.length === 0 && availableApiKey.length === 0 && !authListError && (
-            <div style={{ padding: "16px 0", fontSize: 12, color: "var(--text-dim)", textAlign: "center" }}>{t("没有匹配的 Provider")}</div>
+            <div style={{ padding: "16px 0", fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-dim)", textAlign: "center" }}>{t("没有匹配的 Provider")}</div>
           )}
 
           {availableOAuth.length > 0 && (
@@ -2832,7 +2832,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
 
               {/* Custom providers */}
               {loading ? (
-                 <div style={{ padding: "10px 8px", fontSize: 12, color: "var(--text-muted)" }}>{t("加载中...")}</div>
+                 <div style={{ padding: "10px 8px", fontSize: "calc(12px * var(--ui-scale))", color: "var(--text-muted)" }}>{t("加载中...")}</div>
               ) : providers.map(([pName, pData]) => {
                 const isProviderSelected = selection?.type === "provider" && selection.name === pName;
                 const models = pData.models ?? [];
