@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { openInSystem, revealInFinder } from "../api";
+import { copyToClipboard } from "../clipboard";
 import { useT } from "../i18n";
-import { ExternalLinkIcon, FolderOpenIcon } from "./Icons";
+import { CopyIcon, ExternalLinkIcon, FolderOpenIcon } from "./Icons";
 
 interface RevealMenuState {
   cwd: string;
@@ -54,6 +55,16 @@ export function useRevealInFinderMenu() {
     }
   }
 
+  async function handleCopyPath() {
+    if (!menu) return;
+    const ok = await copyToClipboard(menu.path);
+    if (ok) {
+      setMenu(null);
+      return;
+    }
+    setMenu((m) => (m ? { ...m, busy: false, error: "COPY_FAILED" } : m));
+  }
+
   const menuElement = menu ? (
     <div className="menu-backdrop" onScroll={closeMenu}>
       <button
@@ -71,10 +82,20 @@ export function useRevealInFinderMenu() {
         role="menu"
         style={{
           left: Math.max(8, Math.min(menu.x, window.innerWidth - 240)),
-          top: Math.max(8, Math.min(menu.y, window.innerHeight - 130)),
+          top: Math.max(8, Math.min(menu.y, window.innerHeight - 160)),
         }}
         onMouseDown={(e) => e.stopPropagation()}
       >
+        <button
+          type="button"
+          className="ctx-menu-item"
+          role="menuitem"
+          disabled={menu.busy}
+          onClick={() => void handleCopyPath()}
+        >
+          <CopyIcon size={14} />
+          {tr("复制路径")}
+        </button>
         <button
           type="button"
           className="ctx-menu-item"
@@ -97,9 +118,11 @@ export function useRevealInFinderMenu() {
         </button>
         {menu.error && (
           <div className="reveal-menu-error">
-            {menu.error === "RESTART_REQUIRED"
-              ? tr("服务未更新，请重启 piweb 服务后重试")
-              : tr("打开失败：{error}", { error: menu.error })}
+            {menu.error === "COPY_FAILED"
+              ? tr("复制失败")
+              : menu.error === "RESTART_REQUIRED"
+                ? tr("服务未更新，请重启 piweb 服务后重试")
+                : tr("打开失败：{error}", { error: menu.error })}
           </div>
         )}
       </div>
