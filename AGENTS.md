@@ -19,3 +19,17 @@ feat: file type icons, model error notifications, and generation speed display
 fix: stabilize sidebar session order
 chore: bump version to 0.0.2
 ```
+
+## Fonts
+
+Use only the global font tokens declared in `src/styles.css` `:root`:
+
+- `--font-sans` — all UI chrome and reading text (dialogs, sidebar, buttons, forms, chat/Markdown prose, Mermaid).
+- `--font-mono` — machine content and aligned numbers (code, diff, paths, commands, tool args/output, IDs, tokens, costs, metrics).
+- `--font-terminal` — xterm terminal; defaults to `--font-mono`.
+
+Rules enforced by `test/font-usage.test.mjs`:
+
+- Never hardcode a font stack in CSS or inline `fontFamily`; use `var(--font-sans)`, `var(--font-mono)`, `var(--font-terminal)`, or `inherit`.
+- Do not reintroduce the old `--sans` / `--mono` aliases.
+- All `font-size` / `font` values must keep scaling through `--ui-scale` (see `test/theme-prefs.test.mjs`).

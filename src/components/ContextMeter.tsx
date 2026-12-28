@@ -5,6 +5,13 @@ import {
   type ModelInfo,
   type SessionStats,
 } from "../api";
+import {
+  DEFAULT_COMPACTION_SETTINGS,
+  contextLevelOf,
+  loadCompactionSettings,
+  usableContextTokens,
+  type CompactionSettings,
+} from "../compactionSettings";
 import { fmtTokens } from "../contextStructure";
 import {
   ArrowRightIcon,
@@ -67,7 +74,23 @@ export function ContextMeter({
   const [instructions, setInstructions] = useState("");
   const [compactFormOpen, setCompactFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [compaction, setCompaction] = useState<CompactionSettings>({ ...DEFAULT_COMPACTION_SETTINGS });
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  // 读取 pi 的 compaction 配置，阈值按 pi 的「可用上下文 < reserveTokens」语义计算
+  useEffect(() => {
+    let alive = true;
+    loadCompactionSettings(cwd)
+      .then((s) => {
+        if (alive) setCompaction(s);
+      })
+      .catch(() => {
+        // 读取失败时保留 pi 默认值
+      });
+    return () => {
+      alive = false;
+    };
+  }, [cwd]);
 
   async function load() {
     setLoading(true);
@@ -168,9 +191,13 @@ export function ContextMeter({
     tokens != null && contextWindow
       ? Math.min(100, Math.round((tokens / contextWindow) * 100))
       : null;
-  const level: "ok" | "warn" | "danger" =
-    percent != null && percent >= 80 ? "danger" : percent != null && percent >= 60 ? "warn" : "ok";
+  const level = contextLevelOf(tokens, contextWindow, compaction.reserveTokens);
   const remaining = tokens != null && contextWindow != null ? Math.max(0, contextWindow - tokens) : null;
+  const usableTokens = usableContextTokens(contextWindow, compaction.reserveTokens);
+  const thresholdPct =
+    contextWindow && usableTokens != null ? (usableTokens / contextWindow) * 100 : null;
+  const showThreshold = thresholdPct != null && thresholdPct > 0 && thresholdPct < 100;
+  const reachedThreshold = tokens != null && usableTokens != null && tokens >= usableTokens;
   const compactBusy = compacting || submitting;
   const compactDisabled = compactBusy || loading || running;
 
@@ -181,7 +208,7 @@ export function ContextMeter({
         className="hint-btn with-icon"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        title={tr("上下文窗口占用与会话统计")}
+        title={tr("上下文窗口占用")}
       >
         <GaugeIcon size={14} />
         <span className="hint-btn-label">{tr("上下文")}</span>
@@ -237,18 +264,26 @@ export function ContextMeter({
                 }}
               />
             </div>
-            <span
-              className="ctx-thresh"
-              style={{ left: "80%" }}
-              title={tr("自动压缩阈值：占用达到 80% 时由 pi 自动压缩")}
-            />
+            {showThreshold && thresholdPct != null && (
+              <span
+                className="ctx-thresh"
+                style={{ left: `${Math.max(2, Math.min(98, thresholdPct))}%` }}
+                title={tr("可用上下文低于 {tokens} 时由 pi 自动压缩", {
+                  tokens: fmtTokens(compaction.reserveTokens),
+                })}
+              />
+            )}
           </div>
           <div className="ctx-bar-meta">
             <span>{remaining != null ? tr("剩余 {tokens}", { tokens: fmtTokens(remaining) }) : ""}</span>
-            {percent != null && percent >= 80 ? (
-              <span className="ctx-warn">{tr("接近上限，建议压缩")}</span>
-            ) : percent != null ? (
-              <span className="ctx-thresh-label">{tr("自动压缩阈值 80%")}</span>
+            {tokens != null && contextWindow != null ? (
+              reachedThreshold ? (
+                <span className="ctx-warn">{tr("接近上限，建议压缩")}</span>
+              ) : showThreshold && thresholdPct != null ? (
+                <span className="ctx-thresh-label">
+                  {tr("自动压缩阈值 {percent}%", { percent: Math.round(thresholdPct) })}
+                </span>
+              ) : null
             ) : null}
           </div>
 

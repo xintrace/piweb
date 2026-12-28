@@ -3815,13 +3815,18 @@ export function App() {
             ? {
                 sessionFile:
                   current.file.endsWith(".jsonl") && !isDraftId(current.id) ? current.file : null,
-                tokens: current.contextTokens ?? null,
+                tokens: viewingHistory ? null : current.contextTokens ?? null,
                 contextWindow: current.contextWindow ?? null,
-                usage: current.usageTotals ?? null,
+                usage: viewingHistory ? null : current.usageTotals ?? null,
                 modelLabel: stateModel || current.model || "",
                 title: current.title || current.name || "",
                 sessionId: current.id,
                 refreshKey: reloadTick,
+                viewingHistory,
+                branchName: viewedBranch?.name ?? "",
+                running: streaming,
+                compacting,
+                onCompact: (instructions) => compactSession(instructions),
                 onJumpToEntry: (entryId) =>
                   setJumpTarget({ file: current.file, entryId, tick: Date.now() }),
               }

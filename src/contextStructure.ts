@@ -1,6 +1,6 @@
-import type { RawBlock, RawEntry } from "./types";
+import type { RawBlock, RawEntry, RawMessage } from "./types";
 
-export type ContextCategoryKey = "sys" | "tool" | "file" | "result" | "turn";
+export type ContextCategoryKey = "sys" | "tool" | "file" | "result" | "turn" | "summary";
 
 export interface ContextCategory {
   key: ContextCategoryKey;
@@ -12,13 +12,17 @@ export interface ContextStructureItem {
   id: string;
   type: ContextCategoryKey;
   name: string;
-  /** 由界面本地化的特殊项：系统提示词余项 / 历史摘要 / 图片 / 轮次 */
-  special?: "system" | "summary" | "image" | "turn";
+  /** 由界面本地化的特殊项：系统提示余项 / 压缩摘要 / 分支摘要 / 图片 / 轮次 */
+  special?: "system" | "compaction" | "branch" | "image" | "turn";
   turnIndex?: number;
   /** 完整路径或补充说明，用于 title 提示 */
   detail?: string;
   /** 列表右侧小标签：次数等 */
   tag?: string;
+  /** 列表左侧 kind 标签（工具名 / turn / file / summary 等） */
+  kind?: string;
+  /** 展开后的预览文本片段 */
+  preview?: string;
   tokens: number;
   /** 点击定位到该条消息 */
   entryId?: string;
@@ -34,6 +38,18 @@ export interface ContextStructureCache {
   hitPct: number;
   cached: number;
   fresh: number;
+  /** 新增输入（不含缓存读取与缓存写入） */
+  input: number;
+  cacheWrite: number;
+}
+
+export interface ContextUsageTotals {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens: number;
+  cost: number;
 }
 
 export interface ContextStructure {
@@ -50,14 +66,20 @@ export interface ContextStructure {
   requestCount: number;
   /** 最近一次请求的提示词缓存命中情况 */
   cache: ContextStructureCache | null;
+  /** 当前分支 entries 的 assistant usage 汇总（查看历史分支时作为累计数据来源） */
+  usage: ContextUsageTotals | null;
 }
 
-const CATEGORY_KEYS: ContextCategoryKey[] = ["sys", "tool", "file", "result", "turn"];
+const CATEGORY_KEYS: ContextCategoryKey[] = ["sys", "tool", "file", "result", "turn", "summary"];
 const CHARS_PER_TOKEN = 4;
 const IMAGE_CHARS = 4800;
 const COMPACTION_PREFIX =
   "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
 const COMPACTION_SUFFIX = "\n</summary>";
+// 与 pi 的 branchSummary 消息前缀/后缀保持一致
+const BRANCH_SUMMARY_PREFIX =
+  "The following is a summary of a branch that this conversation came back from:\n\n<summary>\n";
+const BRANCH_SUMMARY_SUFFIX = "</summary>";
 const FILE_REF_RE = /<file name="([^"]*)">\n?[\s\S]*?\n?<\/file>\s*/g;
 
 export function fmtTokens(n: number | null | undefined): string {
@@ -127,6 +149,66 @@ function baseName(path: string): string {
   return (idx >= 0 ? trimmed.slice(idx + 1) : trimmed) || path.trim() || "file";
 }
 
+/** 解析 pi 的 context_edit 条目：replacement=null 表示从上下文移除目标条目，否则替换其 content */
+function parseEditReplacement(
+  entry: RawEntry,
+): { removed: boolean; content?: string | RawBlock[] } | null {
+  if (entry.type !== "context_edit") return null;
+  if (entry.replacement === null) return { removed: true };
+  if (entry.replacement && typeof entry.replacement === "object" && "content" in entry.replacement) {
+    const content = (entry.replacement as { content?: unknown }).content;
+    if (typeof content === "string") return { removed: false, content };
+    if (Array.isArray(content)) return { removed: false, content: content as RawBlock[] };
+  }
+  return null;
+}
+
+function previewText(content: string | RawBlock[] | undefined, max = 240): string {
+  if (typeof content === "string") return content.trim().slice(0, max);
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((b) => b?.type === "text" && typeof b.text === "string")
+    .map((b) => b.text)
+    .join("\n")
+    .trim()
+    .slice(0, max);
+}
+
+/** 用户消息预览：剥离 <file> 展开内容，只保留 @文件名 */
+function userMessagePreview(content: string | RawBlock[] | undefined): string {
+  const raw =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content
+            .filter((b) => b?.type === "text" && typeof b.text === "string")
+            .map((b) => b.text)
+            .join("\n")
+        : "";
+  const withoutFiles = raw
+    .replace(/<file name="([^"]*)">\n?[\s\S]*?\n?<\/file>\s*/g, (_m, name: string) => `@${name} `)
+    .replace(/\s+/g, " ")
+    .trim();
+  return withoutFiles.slice(0, 200);
+}
+
+/** 工具调用参数摘要（与消息流工具卡保持同一套规则） */
+function summarizeArgs(args: Record<string, unknown> | undefined): string {
+  if (!args) return "";
+  const preferred = ["command", "path", "file_path", "filePath", "pattern", "title", "description", "query", "url"];
+  for (const key of preferred) {
+    const v = args[key];
+    if (typeof v === "string" && v.trim()) return v.trim().slice(0, 60);
+  }
+  for (const key of Object.keys(args)) {
+    const v = args[key];
+    if (typeof v === "string" && v.trim()) return v.trim().slice(0, 60);
+  }
+  const keys = Object.keys(args);
+  if (keys.length === 0) return "";
+  return keys.slice(0, 2).map((k) => `${k}=${String(args[k]).slice(0, 24)}`).join(" ");
+}
+
 interface Agg {
   tokens: number;
   count: number;
@@ -150,6 +232,7 @@ interface MutableTurn {
   index: number;
   tokens: number;
   entryId?: string;
+  preview?: string;
 }
 
 /** 计算最新 compaction 之后真正留在上下文中的条目，以及摘要本身的估算 token */
@@ -213,16 +296,29 @@ export function buildContextStructure(
       trend: [],
       requestCount: 0,
       cache: null,
+      usage: null,
     };
   }
 
-  const { chain, summaryTokens, compactionEntryId } = effectiveChain(entries);
+  const { chain, summaryTokens: compactionSummaryTokens, compactionEntryId } = effectiveChain(entries);
+
+  // pi 的 context_edit：对同一 targetId 后写覆盖；replacement=null 表示该条目不再进入上下文
+  const edits = new Map<string, { removed: boolean; content?: string | RawBlock[] }>();
+  for (const entry of chain) {
+    if (!entry || entry.type !== "context_edit" || !entry.targetId) continue;
+    const parsed = parseEditReplacement(entry);
+    if (parsed) edits.set(entry.targetId, parsed);
+  }
+  const branchSummaries: { entryId?: string; tokens: number; detail?: string; text: string }[] = [];
   const toolCalls = new Map<string, Agg>();
   const toolResults = new Map<string, Agg>();
   const fileRefs = new Map<string, Agg>();
   const images: Agg = { tokens: 0, count: 0, bestTokens: 0 };
   const turns: MutableTurn[] = [];
   let currentTurn: MutableTurn | null = null;
+  // 具体内容项（用于「占用最多的内容」列表：单条工具输出/工具调用/轮次/文件/摘要）
+  const concrete: ContextStructureItem[] = [];
+  const pendingCalls = new Map<string, string>();
 
   const startTurn = (entryId?: string): MutableTurn => {
     const turn: MutableTurn = { index: turns.length + 1, tokens: 0, ...(entryId ? { entryId } : {}) };
@@ -252,24 +348,37 @@ export function buildContextStructure(
   };
 
   for (const entry of chain) {
-    if (!entry || entry.type === "label") continue;
+    if (!entry || entry.type === "label" || entry.type === "context_edit") continue;
+    const edit = entry.id ? edits.get(entry.id) : undefined;
+    if (edit?.removed) continue;
 
     if (entry.type === "custom_message") {
       const turn = ensureTurn(entry.id);
-      turn.tokens += toTokens(contentChars(entry.content));
+      const content = edit?.content !== undefined ? edit.content : entry.content;
+      turn.tokens += toTokens(contentChars(content));
       continue;
     }
     if (entry.type === "branch_summary") {
-      const turn = ensureTurn(entry.id);
       const text = typeof entry.summary === "string" ? entry.summary : "";
-      turn.tokens += toTokens(text.length + 120);
+      const tokens = toTokens(BRANCH_SUMMARY_PREFIX.length + text.length + BRANCH_SUMMARY_SUFFIX.length);
+      if (tokens > 0) {
+        branchSummaries.push({
+          ...(entry.id ? { entryId: entry.id } : {}),
+          tokens,
+          ...(text ? { detail: text.slice(0, 160) } : {}),
+          text,
+        });
+      }
       continue;
     }
     if (entry.type !== "message" || !entry.message) continue;
-    const msg = entry.message;
+    const original = entry.message;
+    // context_edit 只替换目标消息的 content，角色与其它元数据不变（与 pi 的 projectContextEntry 一致）
+    const msg: RawMessage = edit?.content !== undefined ? { ...original, content: edit.content } : original;
 
     if (msg.role === "user") {
       const turn = startTurn(entry.id);
+      turn.preview = userMessagePreview(msg.content);
       if (typeof msg.content === "string") {
         addUserText(msg.content, entry.id, turn);
       } else if (Array.isArray(msg.content)) {
@@ -299,7 +408,21 @@ export function buildContextStructure(
           ensureTurn(entry.id).tokens += toTokens(b.thinking.length);
         } else if (b.type === "toolCall") {
           const name = b.name || "tool";
-          addAgg(toolCalls, name, toTokens((b.name ?? "").length + safeJson(b.arguments).length), entry.id);
+          const callTokens = toTokens((b.name ?? "").length + safeJson(b.arguments).length);
+          addAgg(toolCalls, name, callTokens, entry.id);
+          const callArgs = summarizeArgs(b.arguments);
+          if (b.id) pendingCalls.set(b.id, callArgs || name);
+          if (callTokens > 0) {
+            concrete.push({
+              id: `tool:${entry.id ?? "e"}:${b.id ?? concrete.length}`,
+              type: "tool",
+              kind: name,
+              name: callArgs || name,
+              tokens: callTokens,
+              ...(entry.id ? { entryId: entry.id } : {}),
+              preview: safeJson(b.arguments).slice(0, 240),
+            });
+          }
         }
       }
       continue;
@@ -307,14 +430,39 @@ export function buildContextStructure(
 
     if (msg.role === "bashExecution") {
       const chars = (msg.command ?? "").length + (msg.output ?? "").length;
-      addAgg(toolResults, "bash", toTokens(chars), entry.id);
+      const tokens = toTokens(chars);
+      addAgg(toolResults, "bash", tokens, entry.id);
+      if (tokens > 0) {
+        concrete.push({
+          id: `result:${entry.id ?? concrete.length}`,
+          type: "result",
+          kind: "bash",
+          name: msg.command || "bash",
+          tokens,
+          ...(entry.id ? { entryId: entry.id } : {}),
+          preview: (msg.output ?? "").trim().slice(0, 240) || (msg.command ?? ""),
+        });
+      }
       continue;
     }
 
     if (msg.role === "toolResult") {
       const chars = contentChars(msg.content);
-      const name = msg.toolName || (msg.command ? "bash" : "") || "result";
-      addAgg(toolResults, name, toTokens(chars), entry.id);
+      const tokens = toTokens(chars);
+      const toolName = msg.toolName || (msg.command ? "bash" : "") || "result";
+      addAgg(toolResults, toolName, tokens, entry.id);
+      if (tokens > 0) {
+        const callSummary = msg.toolCallId ? pendingCalls.get(msg.toolCallId) : undefined;
+        concrete.push({
+          id: `result:${entry.id ?? concrete.length}`,
+          type: "result",
+          kind: toolName,
+          name: callSummary || toolName,
+          tokens,
+          ...(entry.id ? { entryId: entry.id } : {}),
+          preview: previewText(msg.content) || callSummary || "",
+        });
+      }
     }
   }
 
@@ -324,10 +472,12 @@ export function buildContextStructure(
   for (const v of toolResults.values()) toolResultTotal += v.tokens;
   let fileTotal = images.tokens;
   for (const v of fileRefs.values()) fileTotal += v.tokens;
-  let turnTotal = summaryTokens;
+  let turnTotal = 0;
   for (const t of turns) turnTotal += t.tokens;
+  let summaryTotal = compactionSummaryTokens;
+  for (const s of branchSummaries) summaryTotal += s.tokens;
 
-  const estimatedTokens = toolCallTotal + toolResultTotal + fileTotal + turnTotal;
+  const estimatedTokens = toolCallTotal + toolResultTotal + fileTotal + turnTotal + summaryTotal;
   const givenTokens = typeof opts.tokens === "number" && opts.tokens > 0 ? opts.tokens : null;
   const totalTokens = givenTokens ?? estimatedTokens;
   const sysTokens = Math.max(0, totalTokens - estimatedTokens);
@@ -340,92 +490,107 @@ export function buildContextStructure(
     { key: "file", tokens: fileTotal, pct: pctOf(fileTotal) },
     { key: "result", tokens: toolResultTotal, pct: pctOf(toolResultTotal) },
     { key: "turn", tokens: turnTotal, pct: pctOf(turnTotal) },
+    { key: "summary", tokens: summaryTotal, pct: pctOf(summaryTotal) },
   ];
 
-  // ---------- 内容列表 ----------
-  const items: ContextStructureItem[] = [];
-  if (sysTokens > 0) {
-    items.push({ id: "sys", type: "sys", name: "system", special: "system", tokens: sysTokens });
-  }
-  if (summaryTokens > 0) {
-    items.push({
-      id: "summary",
-      type: "turn",
-      name: "summary",
-      special: "summary",
-      tag: "summary",
-      tokens: summaryTokens,
-      ...(compactionEntryId ? { entryId: compactionEntryId } : {}),
-    });
-  }
+  // ---------- 占用最多的内容（具体条目，按 token 降序） ----------
   if (images.count > 0 && images.tokens > 0) {
-    items.push({
+    concrete.push({
       id: "file:__image__",
       type: "file",
+      kind: "image",
       name: "images",
       special: "image",
-      tag: images.count > 1 ? `×${images.count}` : undefined,
       tokens: images.tokens,
       ...(images.entryId ? { entryId: images.entryId } : {}),
     });
   }
   for (const [fileName, agg] of fileRefs) {
     if (agg.tokens <= 0) continue;
-    items.push({
+    concrete.push({
       id: `file:${fileName}`,
       type: "file",
+      kind: "file",
       name: baseName(fileName),
       detail: fileName,
-      ...(agg.count > 1 ? { tag: `×${agg.count}` } : {}),
       tokens: agg.tokens,
       ...(agg.entryId ? { entryId: agg.entryId } : {}),
+      preview: `@${fileName}${agg.count > 1 ? ` · ×${agg.count}` : ""}`,
     });
   }
-  for (const [name, agg] of toolCalls) {
-    if (agg.tokens <= 0) continue;
-    items.push({
-      id: `tool:${name}`,
-      type: "tool",
-      name,
-      ...(agg.count > 1 ? { tag: `×${agg.count}` } : {}),
-      tokens: agg.tokens,
-      ...(agg.entryId ? { entryId: agg.entryId } : {}),
+  if (compactionSummaryTokens > 0) {
+    const compactionEntry = compactionEntryId
+      ? entries.find((e) => e.id === compactionEntryId)
+      : undefined;
+    const summaryText = typeof compactionEntry?.summary === "string" ? compactionEntry.summary : "";
+    concrete.push({
+      id: "summary:compaction",
+      type: "summary",
+      kind: "summary",
+      name: "compaction",
+      special: "compaction",
+      tokens: compactionSummaryTokens,
+      ...(compactionEntryId ? { entryId: compactionEntryId } : {}),
+      preview: summaryText.slice(0, 240),
     });
   }
-  for (const [name, agg] of toolResults) {
-    if (agg.tokens <= 0) continue;
-    items.push({
-      id: `result:${name}`,
-      type: "result",
-      name,
-      ...(agg.count > 1 ? { tag: `×${agg.count}` } : {}),
-      tokens: agg.tokens,
-      ...(agg.entryId ? { entryId: agg.entryId } : {}),
+  branchSummaries.forEach((summary, index) => {
+    concrete.push({
+      id: `summary:branch:${summary.entryId ?? index}`,
+      type: "summary",
+      kind: "summary",
+      name: "branch",
+      special: "branch",
+      tokens: summary.tokens,
+      ...(summary.entryId ? { entryId: summary.entryId } : {}),
+      preview: summary.text.slice(0, 240),
     });
-  }
+  });
   for (const turn of turns) {
     if (turn.tokens <= 0) continue;
-    items.push({
+    concrete.push({
       id: `turn:${turn.index}`,
       type: "turn",
+      kind: "turn",
       name: "turn",
       special: "turn",
       turnIndex: turn.index,
       tokens: turn.tokens,
       ...(turn.entryId ? { entryId: turn.entryId } : {}),
+      ...(turn.preview ? { preview: turn.preview } : {}),
     });
   }
-  items.sort((a, b) => b.tokens - a.tokens);
+  const items = concrete.filter((item) => item.tokens > 0).sort((a, b) => b.tokens - a.tokens);
 
-  // ---------- 趋势与缓存 ----------
+  // ---------- 趋势、缓存与分支 usage 汇总 ----------
   const rawTrend: number[] = [];
   let requestCount = 0;
   let cache: ContextStructureCache | null = null;
+  const usageTotals: ContextUsageTotals = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: 0,
+  };
+  let hasUsage = false;
   for (const entry of entries) {
     if (!entry || entry.type !== "message" || !entry.message || entry.message.role !== "assistant") continue;
     const msg = entry.message;
-    if (msg.stopReason === "aborted" || msg.stopReason === "error") continue;
     const usage = msg.usage;
+    if (usage) {
+      hasUsage = true;
+      const total =
+        usage.totalTokens ?? (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+      usageTotals.input += usage.input ?? 0;
+      usageTotals.output += usage.output ?? 0;
+      usageTotals.cacheRead += usage.cacheRead ?? 0;
+      usageTotals.cacheWrite += usage.cacheWrite ?? 0;
+      usageTotals.totalTokens += total;
+      usageTotals.cost += usage.cost?.total ?? 0;
+    }
+    if (msg.stopReason === "aborted" || msg.stopReason === "error") continue;
     if (!usage) continue;
     const prompt = (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
     if (prompt > 0) {
@@ -435,11 +600,19 @@ export function buildContextStructure(
     const cached = usage.cacheRead ?? 0;
     const fresh = (usage.input ?? 0) + (usage.cacheWrite ?? 0);
     const denom = cached + fresh;
-    if (denom > 0) cache = { hitPct: (cached / denom) * 100, cached, fresh };
+    if (denom > 0) {
+      cache = {
+        hitPct: (cached / denom) * 100,
+        cached,
+        fresh,
+        input: usage.input ?? 0,
+        cacheWrite: usage.cacheWrite ?? 0,
+      };
+    }
   }
   if (rawTrend.length === 0) {
     // 没有 usage 数据时退回按有效上下文顺序累计估算
-    let acc = summaryTokens;
+    let acc = compactionSummaryTokens;
     for (const entry of chain) {
       if (!entry || entry.type === "label") continue;
       acc += entryEstimateTokens(entry);
@@ -461,5 +634,6 @@ export function buildContextStructure(
     trend: downsample(rawTrend, 48),
     requestCount,
     cache,
+    usage: hasUsage ? usageTotals : null,
   };
 }

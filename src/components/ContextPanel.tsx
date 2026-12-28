@@ -86,6 +86,13 @@ interface ContextPanelContext {
   title?: string;
   sessionId?: string;
   refreshKey?: number;
+  /** 正在查看历史分支：上下文结构按该分支估算，不使用活动分支的精确占用 */
+  viewingHistory?: boolean;
+  branchName?: string;
+  /** 会话是否正在运行 / 压缩中（用于禁用压缩操作） */
+  running?: boolean;
+  compacting?: boolean;
+  onCompact?: (instructions?: string) => void | Promise<void>;
   onJumpToEntry?: (entryId: string) => void;
 }
 
@@ -698,6 +705,11 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
               title={context?.title ?? ""}
               sessionId={context?.sessionId ?? ""}
               refreshKey={context?.refreshKey ?? 0}
+              viewingHistory={context?.viewingHistory ?? false}
+              branchName={context?.branchName ?? ""}
+              running={context?.running ?? false}
+              compacting={context?.compacting ?? false}
+              onCompact={context?.onCompact}
               onJumpToEntry={context?.onJumpToEntry}
             />
           </div>
