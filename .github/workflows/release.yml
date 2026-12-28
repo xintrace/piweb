@@ -66,4 +66,4 @@ jobs:
             gh release create "$GITHUB_REF_NAME" \
               --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
           fi
-          gh release upload "$GITHUB_REF_NAME" dist-assets/*.zip --clobber
+          gh release upload "$GITHUB_REF_NAME" $(find dist-assets -name '*.zip') --clobber
