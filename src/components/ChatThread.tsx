@@ -1885,7 +1885,7 @@ export function ChatThread({
             runStatus && deferredMeta && !deferredMeta.stats.errorMessage ? (
               <div className="run-status-bar">
                 <RunStatusLine kind={runStatus} />
-                <RoundStats stats={deferredMeta.stats} showModel={false} showTps />
+                <RoundStats stats={deferredMeta.stats} showModel={false} showTps={runStatus !== "compacting"} />
               </div>
             ) : (
               <div className="stream-tail">
