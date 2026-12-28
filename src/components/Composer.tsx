@@ -14,6 +14,7 @@ import {
   TrashIcon,
 } from "./Icons";
 import { FileTypeIcon } from "./FileTypeIcon";
+import { VersionStatus } from "./VersionStatus";
 import { useT } from "../i18n";
 import { useVoiceInput } from "../hooks/useVoiceInput";
 import { isCoarsePointer, type QueueEntry } from "../appHelpers";
@@ -141,6 +142,8 @@ interface ComposerProps {
   focusSignal?: number;
   /** 是否新会话（尚无消息）：用于区分 placeholder 文案 */
   isNew?: boolean;
+  /** 全新空草稿：底栏精简，右侧展示版本号 */
+  draftEmpty?: boolean;
   /** 手机等窄屏模式：精简 placeholder 与底部提示，避免拥挤 */
   compact?: boolean;
   /** disabled 时输入框的提示文案（如历史分支只读提示） */
@@ -187,6 +190,7 @@ export function Composer({
   onRemoveQuote,
   focusSignal = 0,
   isNew = false,
+  draftEmpty = false,
   compact = false,
   disabledPlaceholder,
   cwd = null,
@@ -475,7 +479,7 @@ export function Composer({
         ? tr(compact ? "正在运行，发送将打断并引导…" : "正在运行，Enter 打断并引导…")
         : tr(compact ? "正在运行，发送将排队…" : "正在运行，Enter 排队发送…");
   else if (value.startsWith("!")) placeholder = tr(compact ? "输入要执行的 shell 命令…" : "输入要执行的 shell 命令（Enter 执行，Shift+Enter 换行，结果写入会话）");
-  else if (isNew) placeholder = tr(compact ? "输入消息或任务…" : "输入消息或任务；可粘贴图片、上传文件、@ 引用文件、# 引用会话、/ 命令、! 执行 shell");
+  else if (isNew) placeholder = tr("输入消息或任务…");
   else placeholder = tr(compact ? "继续追问…" : "继续追问；可粘贴图片、上传文件、@ 引用文件、# 引用会话、/ 命令、! 执行 shell");
 
   return (
@@ -973,19 +977,33 @@ export function Composer({
           {controls}
         </div>
         <span className="grow" />
-        <div className="hint-info">
-          {meta}
-          {status}
-          {running && <span className="hint-keys">{tr("Esc 中断")}</span>}
-          {!running && value.startsWith("!") && (
-            <span className="hint-shell hint-keys">
-              <TerminalIcon size={12} />
-              {tr("shell · Enter 执行")}
-            </span>
-          )}
-        </div>
-        {!running && !value.startsWith("!") && (
-          <span className="hint-keys">{tr("Enter 发送 · Shift+Enter 换行")}</span>
+        {draftEmpty ? (
+          <div className="hint-info hint-info-version">
+            {!running && value.startsWith("!") && (
+              <span className="hint-shell hint-keys">
+                <TerminalIcon size={12} />
+                {tr("shell · Enter 执行")}
+              </span>
+            )}
+            <VersionStatus />
+          </div>
+        ) : (
+          <>
+            <div className="hint-info">
+              {meta}
+              {status}
+              {running && <span className="hint-keys">{tr("Esc 中断")}</span>}
+              {!running && value.startsWith("!") && (
+                <span className="hint-shell hint-keys">
+                  <TerminalIcon size={12} />
+                  {tr("shell · Enter 执行")}
+                </span>
+              )}
+            </div>
+            {!running && !value.startsWith("!") && (
+              <span className="hint-keys">{tr("Enter 发送 · Shift+Enter 换行")}</span>
+            )}
+          </>
         )}
       </div>
     </div>

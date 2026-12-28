@@ -43,7 +43,6 @@ import { ExtStatusBar } from "./components/ExtStatusBar";
 import { AlertIcon, BulbIcon, CloseIcon, GitBranchIcon, InfoIcon, ModelIcon, PanelLeftIcon, PanelRightIcon, RefreshIcon, WandSparklesIcon } from "./components/Icons";
 import { ContextPanel } from "./components/ContextPanel";
 import { ModelMenu } from "./components/ModelMenu";
-import { VersionStatus } from "./components/VersionStatus";
 import { PiMissingBanner } from "./components/PiMissingBanner";
 import { EmptySessions } from "./components/EmptySessions";
 import { BranchPicker, DirPicker } from "./components/DirBranchPicker";
@@ -3231,6 +3230,11 @@ export function App() {
     .map((s) => (s.id in archivedOverrides ? { ...s, archived: archivedOverrides[s.id] } : s));
   const onDraft = Boolean(current && isDraftId(current.id));
   const draftPending = Boolean(current && current.file.startsWith("local-draft:"));
+  // 全新的空草稿会话：居中展示 startup icon 与输入框（与 emptyStateText 的「开始新的对话」分支对齐）
+  const isFreshDraft = Boolean(onDraft && current && !detailLoading && !current.file.endsWith(".jsonl"));
+  const draftEmpty = Boolean(
+    isFreshDraft && messages.length === 0 && visibleOutgoing.length === 0 && !streaming && !bashRun && !compacting,
+  );
   const activeSavedSession = current && current.cwd && current.file.endsWith(".jsonl") && !draftPending ? { cwd: current.cwd, file: current.file, name: current.name } : null;
   // 会话运行状态：统一显示在消息流末尾，不再占用右上角
   let runStatus: RunStatusKind | null = null;
@@ -3457,7 +3461,7 @@ export function App() {
           ))}
         </div>
 
-        <div className={`main-chat-layer ${activeSideTabId ? "" : "active"}`} aria-hidden={Boolean(activeSideTabId)} inert={Boolean(activeSideTabId)}>
+        <div className={`main-chat-layer ${activeSideTabId ? "" : "active"} ${draftEmpty ? "draft-empty" : ""}`} aria-hidden={Boolean(activeSideTabId)} inert={Boolean(activeSideTabId)}>
         {piStatus && !piStatus.available && (
           <PiMissingBanner status={piStatus} checking={piChecking} onRecheck={() => void recheckPi()} />
         )}
@@ -3476,10 +3480,20 @@ export function App() {
         {!error && !rpcError && !current && sessions.length > 0 && (
           <div className="placeholder">{tr("从左侧选择一个会话")}</div>
         )}
-        {current && messages.length === 0 && !streaming && !bashRun && !compacting && (
+        {current && messages.length === 0 && visibleOutgoing.length === 0 && !streaming && !bashRun && !compacting && (
           <div className={`placeholder ${onDraft ? "placeholder-draft" : ""}`}>
-            <span>{emptyStateText(detailLoading, onDraft, current.file.endsWith(".jsonl"), tr)}</span>
-            {onDraft && <VersionStatus />}
+            {isFreshDraft ? (
+              <span
+                className="placeholder-draft-icon"
+                role="img"
+                aria-label={tr("开始新的对话")}
+                title={tr("开始新的对话")}
+              >
+                <img src="/icon-mark.png" alt="" width={64} height={64} draggable={false} />
+              </span>
+            ) : (
+              <span>{emptyStateText(detailLoading, onDraft, current.file.endsWith(".jsonl"), tr)}</span>
+            )}
           </div>
         )}
         {current && (messages.length > 0 || visibleOutgoing.length > 0 || streaming || bashRun || compacting) && (
@@ -3571,6 +3585,7 @@ export function App() {
           onRemoveQuote={(id) => setQuotesFor(activeIdRef.current ?? "", (prev) => prev.filter((q) => q.id !== id))}
           focusSignal={focusTick}
           isNew={messages.length === 0}
+          draftEmpty={draftEmpty}
           compact={isMobile}
           cwd={current?.cwd ?? null}
           commandsSource={current?.cwd && !draftPending ? { cwd: current.cwd, sessionFile: current.file } : null}
