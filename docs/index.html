@@ -323,6 +323,10 @@ html[lang="en"] .outro p { letter-spacing: -0.015em; }
 .dname { font-size: 13px; line-height: 1.3; color: var(--ink); }
 .dsub { font-family: var(--mono); font-size: 10px; line-height: 1.4; color: var(--faint); }
 .dnote { margin: 11px 0 0; font-size: 11.5px; line-height: 1.75; color: var(--muted); }
+.dnote p { margin: 0 0 5px; display: flex; gap: 8px; align-items: baseline; }
+.dnote p:last-child { margin-bottom: 0; }
+.dplat { flex: none; min-width: 52px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: #fff; font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.02em; color: var(--faint); }
+.dnote strong { font-weight: 600; color: var(--ink-2); }
 .dor { margin: 14px 0 0; font-size: 11px; color: var(--faint); }
 
 /* ---------- outro + footer ---------- */
@@ -682,7 +686,10 @@ html[lang="en"] .rhead h2 { font-family: var(--serif-en); letter-spacing: -0.015
                   <span class="dsub">x64</span>
                 </a>
               </div>
-              <p class="dnote" data-i18n="dl.note">解压后直接打开。首次启动会因未公证被系统拦截：macOS 在「系统设置 → 隐私与安全性」点「仍要打开」；Windows 点「更多信息 → 仍要运行」。</p>
+              <div class="dnote" data-i18n="dl.note">
+                <p><span class="dplat">macOS</span><span>解压 zip，把 <strong>Pi Web</strong> 拖进「应用程序」；首次打开若被拦截，到「系统设置 → 隐私与安全性」点「仍要打开」。</span></p>
+                <p><span class="dplat">Windows</span><span>解压 zip 到固定目录，双击 <strong>PiWeb.exe</strong>；首次若出现 SmartScreen 提示，点「更多信息 → 仍要运行」。</span></p>
+              </div>
             </div>
             <p class="dor" data-i18n="dl.or">或者用命令</p>
             <button type="button" class="cmd" data-copy="npx @xintrace/piweb" data-i18n-title="cmd.title" title="点击复制">
@@ -779,7 +786,8 @@ html[lang="en"] .rhead h2 { font-family: var(--serif-en); letter-spacing: -0.015
       "install.h2": "下载即用，<br />或一条命令。",
       "install.p": "macOS 与 Windows 桌面 App 自带 Node.js，下载打开即可；也可以用命令行启动，在浏览器打开 127.0.0.1:30142 —— 你的会话已经在那里。",
       "dl.kicker": "桌面 App · 无需安装 Node.js",
-      "dl.note": "解压后直接打开。首次启动会因未公证被系统拦截：macOS 在「系统设置 → 隐私与安全性」点「仍要打开」；Windows 点「更多信息 → 仍要运行」。",
+      "dl.note":
+        '<p><span class="dplat">macOS</span><span>解压 zip，把 <strong>Pi Web</strong> 拖进「应用程序」；首次打开若被拦截，到「系统设置 → 隐私与安全性」点「仍要打开」。</span></p><p><span class="dplat">Windows</span><span>解压 zip 到固定目录，双击 <strong>PiWeb.exe</strong>；首次若出现 SmartScreen 提示，点「更多信息 → 仍要运行」。</span></p>',
       "dl.or": "或者用命令",
       "install.alt":
         '或全局安装：<code>npm i -g @xintrace/piweb</code><br />从源码运行：<code>npm run build &amp;&amp; npm start</code>',
@@ -852,7 +860,7 @@ html[lang="en"] .rhead h2 { font-family: var(--serif-en); letter-spacing: -0.015
         "The macOS and Windows desktop apps bundle Node.js: unzip and open. Or start from the command line and open 127.0.0.1:30142 — your sessions are already there.",
       "dl.kicker": "Desktop app · no Node.js install needed",
       "dl.note":
-        "Unzip and open. The first launch is blocked because the apps are not notarized: on macOS click “Open Anyway” in System Settings → Privacy & Security; on Windows click “More info → Run anyway”.",
+        '<p><span class="dplat">macOS</span><span>Unzip, drag <strong>Pi Web</strong> into Applications, and open it; if blocked on first launch, click “Open Anyway” in System Settings → Privacy & Security.</span></p><p><span class="dplat">Windows</span><span>Unzip to a fixed folder and double-click <strong>PiWeb.exe</strong>; if SmartScreen appears, click “More info → Run anyway”.</span></p>',
       "dl.or": "Or use the command",
       "install.alt":
         'Or install globally: <code>npm i -g @xintrace/piweb</code><br />From source: <code>npm run build &amp;&amp; npm start</code>',
@@ -878,8 +886,8 @@ html[lang="en"] .rhead h2 { font-family: var(--serif-en); letter-spacing: -0.015
   }
 
   // 只允许排版所需的行内标签与类名，避免直接写入 HTML
-  const RICH_TAGS = new Set(["BR", "EM", "CODE", "SPAN", "B"]);
-  const RICH_CLASSES = new Set(["arr", "acc"]);
+  const RICH_TAGS = new Set(["BR", "EM", "CODE", "SPAN", "B", "STRONG", "P"]);
+  const RICH_CLASSES = new Set(["arr", "acc", "dplat"]);
 
   function richFragment(markup) {
     const doc = new DOMParser().parseFromString("<body>" + markup + "</body>", "text/html");
