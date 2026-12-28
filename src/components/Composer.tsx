@@ -19,6 +19,7 @@ import { useT } from "../i18n";
 import { useVoiceInput } from "../hooks/useVoiceInput";
 import { isCoarsePointer, type QueueEntry } from "../appHelpers";
 import { sessionRefToken } from "../sessionRefs";
+import { isImeComposingKey } from "../imeKey";
 
 export interface AttachedImage {
   id: string;
@@ -222,6 +223,8 @@ export function Composer({
   const [hashIndex, setHashIndex] = useState(0);
   const [hashDismissed, setHashDismissed] = useState(false);
   const pendingCaretRef = useRef<number | null>(null);
+  /** 输入法组合结束时刻：部分浏览器先触发 compositionend 再派发 Enter keydown */
+  const compositionEndedAtRef = useRef(0);
   const sourceKey = commandsSource ? `${commandsSource.cwd}\n${commandsSource.sessionFile}` : "";
 
   // 语音输入：识别结果插入到当前光标位置（未聚焦过输入框时追加到末尾）
@@ -772,7 +775,12 @@ export function Composer({
             onClick={(e) => {
               updateMention(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
             }}
+            onCompositionEnd={() => {
+              compositionEndedAtRef.current = Date.now();
+            }}
             onKeyDown={(e) => {
+              // 输入法组合期间的 Enter 用于上屏候选词，不触发发送或菜单选择
+              if (isImeComposingKey(e) || Date.now() - compositionEndedAtRef.current < 80) return;
               if (menuOpen) {
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
@@ -901,8 +909,8 @@ export function Composer({
                 void onAbort();
                 return;
               }
-              // Enter 发送，Shift+Enter 换行（输入法合成中的 Enter 不拦截）
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !disabled) {
+              // Enter 发送，Shift+Enter 换行（输入法组合中的 Enter 已在上面放行）
+              if (e.key === "Enter" && !e.shiftKey && !disabled) {
                 const canSend =
                   value.trim().length > 0 || images.length > 0 || files.length > 0 || quotes.length > 0;
                 if (canSend) {

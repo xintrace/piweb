@@ -3,6 +3,7 @@ import { createSideChat, rpcAbort, rpcClose, rpcCommand, subscribeRpcEvents, typ
 import { useT } from "../i18n";
 import { Markdown } from "../markdown";
 import { ArrowUpIcon, ChatIcon, StopIcon } from "./Icons";
+import { isImeComposingKey } from "../imeKey";
 
 interface SideTool {
   id: string;
@@ -383,7 +384,8 @@ export function SideChat({ cwd, sessionFile = null, active, focusSignal = 0, onT
               autoResize(e.target);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (isImeComposingKey(e)) return;
+              if (e.key === "Enter" && !e.shiftKey) {
                 if (input.trim()) {
                   e.preventDefault();
                   void send();
