@@ -167,6 +167,8 @@ export function App() {
   } = useStationPrefs();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  /** 外部请求右侧面板切页签（上下文弹层 → 打开「上下文」） */
+  const [panelTabRequest, setPanelTabRequest] = useState<{ tab: "context"; tick: number } | null>(null);
   const [isMobile, setIsMobile] = useState(isMobileViewport);
 
   useEffect(() => {
@@ -3714,11 +3716,15 @@ export function App() {
                 modelLabel={stateModel || current.model || ""}
                 initialTokens={current.contextTokens ?? null}
                 initialWindow={current.contextWindow ?? null}
-                initialUsage={current.usageTotals ?? null}
                 refreshKey={reloadTick}
                 running={streaming}
                 compacting={compacting}
                 onCompact={(instructions) => compactSession(instructions)}
+                onOpenDetails={() => {
+                  setPanelTabRequest({ tab: "context", tick: Date.now() });
+                  setPanelOpen(true);
+                  if (isMobile) setSbOpen(false);
+                }}
               />
             ) : null
           }
@@ -3803,6 +3809,25 @@ export function App() {
         sessionKey={current?.id ?? null}
         sessionAliases={sessionIdAliases}
         openRequest={fileOpenRequest}
+        contextEntries={displayedEntries}
+        context={
+          current?.cwd && !draftPending
+            ? {
+                sessionFile:
+                  current.file.endsWith(".jsonl") && !isDraftId(current.id) ? current.file : null,
+                tokens: current.contextTokens ?? null,
+                contextWindow: current.contextWindow ?? null,
+                usage: current.usageTotals ?? null,
+                modelLabel: stateModel || current.model || "",
+                title: current.title || current.name || "",
+                sessionId: current.id,
+                refreshKey: reloadTick,
+                onJumpToEntry: (entryId) =>
+                  setJumpTarget({ file: current.file, entryId, tick: Date.now() }),
+              }
+            : null
+        }
+        tabRequest={panelTabRequest}
         onClose={() => setPanelOpen(false)}
         onQuote={quoteToInput}
         terminalFontSize={terminalFontSize}

@@ -3,7 +3,7 @@ import type { Message, ToolPart } from "../types";
 import { useStreamTurn } from "../streamStore";
 import { copyToClipboard } from "../clipboard";
 import { Markdown } from "../markdown";
-import { setSessionLabel } from "../api";
+import { fetchNetSpeed, setSessionLabel } from "../api";
 import {
   AlertIcon,
   ArrowDownIcon,
@@ -785,15 +785,49 @@ function formatModelError(raw: string): string {
   return raw;
 }
 
-/** 本轮统计文本行（token 速度仅运行中显示，另含费用、耗时、工具次数、模型、状态徽标） */
-function RoundStats({ stats: s, showModel = true, showTps = false }: { stats: RoundStatsData; showModel?: boolean; showTps?: boolean }) {
+/** 字节/秒格式化：B/s、KB/s、MB/s、GB/s */
+function formatByteRate(n: number): string {
+  if (!Number.isFinite(n) || n < 0) return "0 B/s";
+  if (n < 1024) return `${Math.round(n)} B/s`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB/s`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB/s`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB/s`;
+}
+
+/** 运行中显示本机网络上传/下载速度（每秒轮询服务端网卡计数） */
+function NetSpeedStat() {
   const tr = useT();
-  // 主显示纯解码速度（与 magpie 同口径）；含首 token 的平均速度仅放在 tooltip 参考
-  const mainTps = showTps ? s.outputTps : null;
-  const fmtTps = (n: number) => (n >= 100 ? n.toFixed(0) : n.toFixed(1));
+  const [speed, setSpeed] = useState<{ up: number; down: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let timer = 0;
+    const tick = async () => {
+      const next = await fetchNetSpeed();
+      if (!alive) return;
+      if (next) setSpeed(next);
+      timer = window.setTimeout(tick, 1000);
+    };
+    void tick();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  if (!speed) return null;
+  return (
+    <span
+      className="round-stat net-speed"
+      title={`${tr("上传速度")} ${formatByteRate(speed.up)}\n${tr("下载速度")} ${formatByteRate(speed.down)}`}
+    >
+      ↑ {formatByteRate(speed.up)} ↓ {formatByteRate(speed.down)}
+    </span>
+  );
+}
+
+/** 本轮统计文本行（另含费用、耗时、工具次数、模型、状态徽标） */
+function RoundStats({ stats: s, showModel = true, showNetSpeed = false }: { stats: RoundStatsData; showModel?: boolean; showNetSpeed?: boolean }) {
+  const tr = useT();
   const statTitle = [
-    !showTps || s.outputTps === null ? "" : `${tr("解码速度（不含首 token 延迟）")} ${fmtTps(s.outputTps)} tokens/s`,
-    !showTps || s.avgTps === null ? "" : `${tr("平均输出速度（含首 token 延迟）")} ${fmtTps(s.avgTps)} tokens/s`,
     `${tr("输入")} ${s.input} · ${tr("输出")} ${s.output}`,
     `${tr("缓存读取")} ${s.cacheRead} · ${tr("缓存写入")} ${s.cacheWrite}`,
     `${tr("费用")} $${s.cost.toFixed(6)}`,
@@ -805,9 +839,7 @@ function RoundStats({ stats: s, showModel = true, showTps = false }: { stats: Ro
 
   return (
     <div className="round-stats" title={statTitle}>
-      {mainTps !== null && (
-        <span className="round-stat tps">{fmtTps(mainTps)} tokens/s</span>
-      )}
+      {showNetSpeed && <NetSpeedStat />}
       {s.cost > 0 && (
         <span className="round-stat">${s.cost < 0.01 ? s.cost.toFixed(4) : s.cost.toFixed(3)}</span>
       )}
@@ -1885,7 +1917,7 @@ export function ChatThread({
             runStatus && deferredMeta && !deferredMeta.stats.errorMessage ? (
               <div className="run-status-bar">
                 <RunStatusLine kind={runStatus} />
-                <RoundStats stats={deferredMeta.stats} showModel={false} showTps={runStatus !== "compacting"} />
+                <RoundStats stats={deferredMeta.stats} showModel={false} showNetSpeed={runStatus !== "compacting"} />
               </div>
             ) : (
               <div className="stream-tail">

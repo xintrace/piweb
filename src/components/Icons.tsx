@@ -41,6 +41,7 @@ import {
   Globe,
   Hash,
   Info,
+  Layers,
   LayoutTemplate,
   Lightbulb,
   List,
@@ -181,6 +182,7 @@ export function BookmarkIcon({ filled = false, ...props }: IconProps & { filled?
 
 export const BellIcon = wrap(Bell);
 export const LayoutIcon = wrap(LayoutTemplate);
+export const LayersIcon = wrap(Layers);
 export const GaugeIcon = wrap(Gauge);
 export const CompressIcon = wrap(Shrink);
 export const CheckIcon = wrap(Check);

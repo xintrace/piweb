@@ -1601,6 +1601,24 @@ export async function fetchWatchInfo(ticket: string): Promise<WatchInfoPayload> 
   return data.info;
 }
 
+export interface NetSpeed {
+  up: number;
+  down: number;
+}
+
+/** 读取服务端网卡上传/下载速度（字节/秒）；平台不支持时返回 null */
+export async function fetchNetSpeed(): Promise<NetSpeed | null> {
+  try {
+    const res = await fetch("/api/net-speed", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; up?: unknown; down?: unknown };
+    if (!data?.ok || typeof data.up !== "number" || typeof data.down !== "number") return null;
+    return { up: data.up, down: data.down };
+  } catch {
+    return null;
+  }
+}
+
 export interface ServerUiPrefs {
   /** 生效的默认目录（未显式配置时为服务端进程目录） */
   defaultCwd: string;

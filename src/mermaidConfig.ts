@@ -43,7 +43,7 @@ export function readMermaidPalette(): MermaidPalette {
     blueSoft: read("--blue-soft", scheme === "dark" ? "rgba(124, 176, 255, .13)" : "rgba(37, 99, 235, .08)"),
     amber: read("--amber", scheme === "dark" ? "#fbbf24" : "#b45309"),
     amberSoft: read("--amber-soft", scheme === "dark" ? "rgba(251, 191, 36, .12)" : "#fff7e6"),
-    fontFamily: read("--sans", "sans-serif"),
+    fontFamily: read("--font-sans", "sans-serif"),
     fontSize: read("--chat-font-size", "14px"),
   };
 }

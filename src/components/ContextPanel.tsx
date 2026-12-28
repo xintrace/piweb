@@ -1,14 +1,19 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { fsList, gitDiff, gitStatus, type FsEntry, type GitStatus } from "../api";
+import { ContextStructurePane } from "./ContextStructurePane";
+import type { RawEntry, UsageTotals } from "../types";
 
 const FileViewer = lazy(() => import("./FileViewer").then((m) => ({ default: m.FileViewer })));
-const TerminalPane = lazy(() => import("./TerminalPane").then((m) => ({ default: m.TerminalPane })));
+const TerminalPanel = lazy(() => import("./TerminalPanel").then((m) => ({ default: m.TerminalPanel })));
 import {
   ArrowUpIcon,
+  CheckIcon,
   CloseIcon,
   DiffIcon,
   FolderIcon,
+  LayersIcon,
   PanelRightIcon,
+  PlusIcon,
   TerminalIcon,
   type IconProps,
 } from "./Icons";
@@ -26,13 +31,22 @@ import { FileTypeIcon } from "./FileTypeIcon";
 import { SelectionQuoteButton, useDomSelectionQuote } from "./SelectionQuote";
 import { useRevealInFinderMenu } from "./RevealInFinderMenu";
 
-type TabId = "files" | "diff" | "terminal";
+type TabId = "files" | "diff" | "terminal" | "context";
+
+export type PanelTab = TabId;
 
 const TABS: { id: TabId; label: string; icon: ComponentType<IconProps> }[] = [
   { id: "files", label: "文件", icon: FolderIcon },
   { id: "diff", label: "Diff", icon: DiffIcon },
   { id: "terminal", label: "终端", icon: TerminalIcon },
+  { id: "context", label: "上下文", icon: LayersIcon },
 ];
+
+/** 将页签加入已打开列表，保持 TABS 中的固定顺序 */
+function withOpenedTab(prev: TabId[], id: TabId): TabId[] {
+  if (prev.includes(id)) return prev;
+  return TABS.filter((t) => prev.includes(t.id) || t.id === id).map((t) => t.id);
+}
 
 interface FileRowProps {
   name: string;
@@ -63,6 +77,18 @@ function FileRow({ name, path, dir, tag, active, onOpen, onContextMenu }: FileRo
   );
 }
 
+interface ContextPanelContext {
+  sessionFile?: string | null;
+  tokens?: number | null;
+  contextWindow?: number | null;
+  usage?: UsageTotals | null;
+  modelLabel?: string;
+  title?: string;
+  sessionId?: string;
+  refreshKey?: number;
+  onJumpToEntry?: (entryId: string) => void;
+}
+
 interface ContextPanelProps {
   open: boolean;
   cwd: string | null;
@@ -72,6 +98,12 @@ interface ContextPanelProps {
   sessionAliases?: ReadonlyMap<string, string>;
   /** 外部请求在右侧面板打开指定文件（如消息流末尾点击编辑过的文件、会话里的 file:// 链接） */
   openRequest?: { path: string; cwd: string; line?: number; endLine?: number; tick: number } | null;
+  /** 当前显示分支的条目：「上下文」页签用于估算占用结构 */
+  contextEntries?: RawEntry[];
+  /** 「上下文」页签所需的会话数据 */
+  context?: ContextPanelContext | null;
+  /** 外部请求切换右侧面板页签（如点击上下文弹层里的「上下文结构」） */
+  tabRequest?: { tab: PanelTab; tick: number } | null;
   /** 收起右侧面板（保留主区左上角开关的同时，在面板内也提供收起入口） */
   onClose?: () => void;
   /** 框选代码/终端输出后引用到输入框 */
@@ -122,11 +154,44 @@ function readPanelWidth() {
   return PANEL_DEFAULT_WIDTH;
 }
 
-export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, openRequest = null, onClose, onQuote, terminalFontSize = TERMINAL_FONT_SIZE_DEFAULT }: ContextPanelProps) {
+export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, openRequest = null, contextEntries = [], context = null, tabRequest = null, onClose, onQuote, terminalFontSize = TERMINAL_FONT_SIZE_DEFAULT }: ContextPanelProps) {
   const tr = useT();
   const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
   const [width, setWidth] = useState<number>(readPanelWidth);
-  const [tab, setTab] = useState<TabId>("files");
+  /** 已打开的页签（按固定顺序）；首次打开面板默认只打开「文件」，其余通过菜单按需打开 */
+  const [openedTabs, setOpenedTabs] = useState<TabId[]>(["files"]);
+  const [tab, setTab] = useState<TabId | null>("files");
+  /** 面板菜单的定位信息；非 null 表示菜单展开 */
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+  const prevOpenRef = useRef(open);
+  // 面板每次从关闭到打开时，若没有任何已打开的页签，默认打开「文件」
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (open && !wasOpen && openedTabs.length === 0) {
+      setOpenedTabs(["files"]);
+      setTab("files");
+    }
+  }, [open, openedTabs.length]);
+  // 外部请求切换页签（例如从上下文弹层点击「上下文结构」）
+  useEffect(() => {
+    if (!tabRequest) return;
+    setOpenedTabs((prev) => withOpenedTab(prev, tabRequest.tab));
+    setTab(tabRequest.tab);
+  }, [tabRequest]);
+  // 菜单展开时按 Esc 关闭
+  useEffect(() => {
+    if (!menuPos) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMenuPos(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuPos]);
   // 首次切到终端页签才加载 xterm 模块，之后保持挂载以保留终端会话
   const [terminalSeen, setTerminalSeen] = useState(false);
   useEffect(() => {
@@ -187,7 +252,35 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
     const base = normalizeViewerCwd(viewerCwd, cwd);
     setFileTabs((prev) => openFileTab(prev, { path, viewerCwd: base, locate }).tabs);
     setActiveKey(fileTabId(path, base));
+    setOpenedTabs((prev) => withOpenedTab(prev, "files"));
     setTab("files");
+  }
+
+  /** 打开（或激活）一个面板页签 */
+  function openTab(id: TabId) {
+    setOpenedTabs((prev) => withOpenedTab(prev, id));
+    setTab(id);
+  }
+
+  /** 关闭一个面板页签；若关闭的是当前页签，优先激活右侧相邻页签，其次左侧 */
+  function closePanelTab(id: TabId) {
+    const idx = openedTabs.indexOf(id);
+    const next = openedTabs.filter((x) => x !== id);
+    setOpenedTabs(next);
+    if (tab === id) {
+      const fallback = next[idx] ?? next[idx - 1] ?? null;
+      setTab(fallback);
+    }
+  }
+
+  function toggleMenu() {
+    if (menuPos) {
+      setMenuPos(null);
+      return;
+    }
+    const rect = menuBtnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setMenuPos({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
   }
 
   // 外部请求：切到文件页签并打开（或激活）指定文件
@@ -357,25 +450,53 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
         title={tr("拖拽调整宽度，双击复位")}
       />
       <div className="panel-head">
-        <div className="tabs">
-          {TABS.map((t) => {
+        <div className="tabs" role="tablist" aria-label={tr("右侧面板")}>
+          {openedTabs.map((id) => {
+            const t = TABS.find((x) => x.id === id);
+            if (!t) return null;
             const TabIcon = t.icon;
+            const active = tab === t.id;
+            const label = tr(t.label);
             return (
-              <button
-                type="button"
-                key={t.id}
-                className={`tab ${tab === t.id ? "active" : ""}`}
-                onClick={() => setTab(t.id)}
-              >
-                <TabIcon size={14} />
-                {tr(t.label)}
-                {t.id === "diff" && changedFiles.length > 0 && (
-                  <span className="tab-count">{changedFiles.length}</span>
-                )}
-              </button>
+              <div key={t.id} className={`panel-tab ${active ? "active" : ""}`}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`tab ${active ? "active" : ""}`}
+                  onClick={() => setTab(t.id)}
+                >
+                  <TabIcon size={14} />
+                  {label}
+                  {t.id === "diff" && changedFiles.length > 0 && (
+                    <span className="tab-count">{changedFiles.length}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="tab-close"
+                  aria-label={tr("关闭 {name}", { name: label })}
+                  title={tr("关闭 {name}", { name: label })}
+                  onClick={() => closePanelTab(t.id)}
+                >
+                  <CloseIcon size={10} />
+                </button>
+              </div>
             );
           })}
         </div>
+        <button
+          ref={menuBtnRef}
+          type="button"
+          className={`icon-btn sm panel-menu-btn ${menuPos ? "on" : ""}`}
+          aria-label={tr("面板菜单")}
+          title={tr("面板菜单")}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(menuPos)}
+          onClick={toggleMenu}
+        >
+          <PlusIcon size={14} />
+        </button>
         {onClose && (
           <button
             type="button"
@@ -389,6 +510,11 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
         )}
       </div>
       <div className="panel-body">
+        {openedTabs.length === 0 && (
+          <div className="pane active">
+            <div className="empty">{tr("没有打开的面板，点击右上角 + 打开")}</div>
+          </div>
+        )}
         {tab === "files" && (
           <div className={`pane active pane-files ${activeTab && cwd ? "pane-viewer" : ""}`}>
             {fileTabs.length > 0 && (
@@ -550,11 +676,81 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
 
         {terminalSeen && (
           <Suspense fallback={<div className="empty">{tr("加载中…")}</div>}>
-            <TerminalPane cwd={cwd} active={tab === "terminal"} onQuote={onQuote} fontSize={terminalFontSize} />
+            <TerminalPanel
+              cwd={cwd}
+              active={tab === "terminal"}
+              onQuote={onQuote}
+              fontSize={terminalFontSize}
+            />
           </Suspense>
         )}
 
+        {tab === "context" && (
+          <div className="pane active">
+            <ContextStructurePane
+              cwd={cwd}
+              sessionFile={context?.sessionFile ?? null}
+              entries={contextEntries}
+              tokens={context?.tokens ?? null}
+              contextWindow={context?.contextWindow ?? null}
+              usage={context?.usage ?? null}
+              modelLabel={context?.modelLabel ?? ""}
+              title={context?.title ?? ""}
+              sessionId={context?.sessionId ?? ""}
+              refreshKey={context?.refreshKey ?? 0}
+              onJumpToEntry={context?.onJumpToEntry}
+            />
+          </div>
+        )}
+
       </div>
+      {menuPos && (
+        <div className="menu-backdrop">
+          <button
+            type="button"
+            className="menu-backdrop-hit"
+            aria-label={tr("关闭菜单")}
+            onMouseDown={() => setMenuPos(null)}
+          />
+          <div
+            className="ctx-menu panel-menu"
+            role="menu"
+            aria-label={tr("面板菜单")}
+            style={{ top: menuPos.top, right: menuPos.right }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            {TABS.map((t) => {
+              const TabIcon = t.icon;
+              const isOpen = openedTabs.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`ctx-menu-item panel-menu-item ${isOpen ? "on" : ""}`}
+                  role="menuitemcheckbox"
+                  aria-checked={isOpen}
+                  onClick={() => {
+                    if (isOpen) closePanelTab(t.id);
+                    else openTab(t.id);
+                    setMenuPos(null);
+                  }}
+                >
+                  <TabIcon size={14} />
+                  <span>{tr(t.label)}</span>
+                  {t.id === "diff" && changedFiles.length > 0 && (
+                    <span className="ctx-menu-count">{changedFiles.length}</span>
+                  )}
+                  {isOpen ? (
+                    <CheckIcon size={14} className="panel-menu-check" />
+                  ) : (
+                    <PlusIcon size={14} className="panel-menu-plus" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {revealMenu}
     </aside>
   );

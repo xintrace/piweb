@@ -2,14 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   rpcLive,
   rpcSessionStats,
-  rpcSetAutoCompaction,
-  rpcSetAutoRetry,
-  rpcState,
   type ModelInfo,
   type SessionStats,
 } from "../api";
-import type { UsageTotals } from "../types";
+import { fmtTokens } from "../contextStructure";
 import {
+  ArrowRightIcon,
   CompressIcon,
   GaugeIcon,
   RefreshIcon,
@@ -25,13 +23,13 @@ interface ContextMeterProps {
   initialTokens?: number | null;
   /** 服务端解析出的 contextWindow */
   initialWindow?: number | null;
-  /** 服务端从 JSONL 聚合的当前分支累计用量（无需 RPC 即可展示费用） */
-  initialUsage?: UsageTotals | null;
   /** 外部触发刷新（如 agent_settled 后 reloadTick 变化） */
   refreshKey?: number;
   running?: boolean;
   compacting?: boolean;
   onCompact?: (instructions?: string) => void | Promise<void>;
+  /** 在右侧边栏打开「上下文」结构面板 */
+  onOpenDetails?: () => void;
 }
 
 const MODELS_CACHE_KEY = "pi-station:models";
@@ -49,34 +47,17 @@ function lookupWindowFromCache(label?: string): number | undefined {
   }
 }
 
-function fmtTokens(n: number | null | undefined): string {
-  if (n == null) return "—";
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M`;
-  if (n >= 100_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
-}
-
-function fmtCost(n: number | null | undefined): string {
-  if (n == null) return "—";
-  if (n === 0) return "$0.00";
-  if (n < 0.0001) return "<$0.0001";
-  if (n < 0.01) return `$${n.toFixed(4)}`;
-  if (n < 1) return `$${n.toFixed(3)}`;
-  return `$${n.toFixed(2)}`;
-}
-
 export function ContextMeter({
   cwd,
   sessionFile,
   modelLabel = "",
   initialTokens = null,
   initialWindow = null,
-  initialUsage = null,
   refreshKey = 0,
   running = false,
   compacting = false,
   onCompact,
+  onOpenDetails,
 }: ContextMeterProps) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -86,51 +67,18 @@ export function ContextMeter({
   const [instructions, setInstructions] = useState("");
   const [compactFormOpen, setCompactFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [autoCompaction, setAutoCompaction] = useState<boolean | null>(null);
-  const [autoRetry, setAutoRetry] = useState<boolean | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   async function load() {
     setLoading(true);
     try {
-      const [data, st] = await Promise.all([
-        rpcSessionStats(cwd, sessionFile),
-        rpcState(cwd, sessionFile).catch(() => null),
-      ]);
+      const data = await rpcSessionStats(cwd, sessionFile);
       setStats(data);
-      if (st && typeof st.autoCompactionEnabled === "boolean") setAutoCompaction(st.autoCompactionEnabled);
-      // pi 的 get_state 不返回 autoRetryEnabled（但支持 set_auto_retry）：按默认开启兜底为可点状态；已手动切换的本地状态不被刷新覆盖
-      if (st && typeof st.autoRetryEnabled === "boolean") setAutoRetry(st.autoRetryEnabled);
-      else setAutoRetry((prev) => prev ?? true);
       setError(null);
     } catch (e: unknown) {
       setError(String(e));
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function toggleAutoCompaction() {
-    if (autoCompaction === null) return;
-    const next = !autoCompaction;
-    setAutoCompaction(next);
-    try {
-      await rpcSetAutoCompaction(cwd, sessionFile, next);
-    } catch (e: unknown) {
-      setAutoCompaction(!next);
-      setError(String(e));
-    }
-  }
-
-  async function toggleAutoRetry() {
-    if (autoRetry === null) return;
-    const next = !autoRetry;
-    setAutoRetry(next);
-    try {
-      await rpcSetAutoRetry(cwd, sessionFile, next);
-    } catch (e: unknown) {
-      setAutoRetry(!next);
-      setError(String(e));
     }
   }
 
@@ -159,8 +107,6 @@ export function ContextMeter({
     setInstructions("");
     setCompactFormOpen(false);
     setSubmitting(false);
-    setAutoCompaction(null);
-    setAutoRetry(null);
   }, [cwd, sessionFile]);
 
   // 卡片打开时，轮次结束后顺手刷新精确值
@@ -218,28 +164,13 @@ export function ContextMeter({
   );
   // pi 在压缩后、下一次 assistant 响应前会返回 tokens: null，此时回退到服务端按 JSONL 估算的大小
   const tokens = cu?.tokens ?? initialTokens;
-  // 会话累计用量：优先 RPC 的 get_session_stats（含消息/工具数），否则用 JSONL 聚合值
-  const usage: UsageTotals | null = stats
-    ? {
-        input: stats.tokens?.input ?? 0,
-        output: stats.tokens?.output ?? 0,
-        cacheRead: stats.tokens?.cacheRead ?? 0,
-        cacheWrite: stats.tokens?.cacheWrite ?? 0,
-        totalTokens:
-          stats.tokens?.total ??
-          (stats.tokens?.input ?? 0) + (stats.tokens?.output ?? 0) + (stats.tokens?.cacheRead ?? 0) + (stats.tokens?.cacheWrite ?? 0),
-        cost: stats.cost ?? 0,
-      }
-    : initialUsage;
   const percent =
     tokens != null && contextWindow
-      ? Math.round((tokens / contextWindow) * 100)
+      ? Math.min(100, Math.round((tokens / contextWindow) * 100))
       : null;
   const level: "ok" | "warn" | "danger" =
     percent != null && percent >= 80 ? "danger" : percent != null && percent >= 60 ? "warn" : "ok";
   const remaining = tokens != null && contextWindow != null ? Math.max(0, contextWindow - tokens) : null;
-  const cacheDenom = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
-  const cacheHit = usage && cacheDenom > 0 ? Math.round((usage.cacheRead / cacheDenom) * 100) : null;
   const compactBusy = compacting || submitting;
   const compactDisabled = compactBusy || loading || running;
 
@@ -267,9 +198,9 @@ export function ContextMeter({
                 onClick={() => void load()}
                 disabled={loading || running || compacting}
                 title={tr("刷新统计数据")}
+                aria-label={tr("刷新统计数据")}
               >
                 <RefreshIcon size={12} className={loading ? "ctx-spin" : undefined} />
-                {tr("刷新")}
               </button>
             </span>
           </div>
@@ -289,95 +220,39 @@ export function ContextMeter({
             </span>
             {percent != null && <span className={`ctx-chip ${level}`}>{tr("已用 {percent}%", { percent })}</span>}
           </div>
-          <div
-            className="ctx-bar"
-            role="progressbar"
-            aria-label={tr("上下文占用")}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent ?? 0}
-          >
+          <div className="ctx-bar-wrap">
             <div
-              className={`ctx-bar-fill ${level}`}
-              style={{
-                width: `${Math.min(100, Math.max(0, percent ?? 0))}%`,
-                minWidth: tokens != null && tokens > 0 ? 6 : undefined,
-              }}
+              className="ctx-bar"
+              role="progressbar"
+              aria-label={tr("上下文占用")}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent ?? 0}
+            >
+              <div
+                className={`ctx-bar-fill ${level}`}
+                style={{
+                  width: `${Math.min(100, Math.max(0, percent ?? 0))}%`,
+                  minWidth: tokens != null && tokens > 0 ? 6 : undefined,
+                }}
+              />
+            </div>
+            <span
+              className="ctx-thresh"
+              style={{ left: "80%" }}
+              title={tr("自动压缩阈值：占用达到 80% 时由 pi 自动压缩")}
             />
           </div>
           <div className="ctx-bar-meta">
             <span>{remaining != null ? tr("剩余 {tokens}", { tokens: fmtTokens(remaining) }) : ""}</span>
-            {percent != null && percent >= 80 && <span className="ctx-warn">{tr("接近上限，建议压缩")}</span>}
+            {percent != null && percent >= 80 ? (
+              <span className="ctx-warn">{tr("接近上限，建议压缩")}</span>
+            ) : percent != null ? (
+              <span className="ctx-thresh-label">{tr("自动压缩阈值 80%")}</span>
+            ) : null}
           </div>
 
-          {usage && (
-            <>
-              <div className="ctx-divider" />
-              <div className="ctx-sec-head">
-                <span className="ctx-sec-title">{tr("本会话累计")}</span>
-                <span className="ctx-cost" title={`$${usage.cost.toFixed(6)}`}>
-                  {fmtCost(usage.cost)}
-                </span>
-              </div>
-              <div className="ctx-metrics">
-                <div className="ctx-metric"><span className="k">{tr("输入")}</span><span className="v">{fmtTokens(usage.input)}</span></div>
-                <div className="ctx-metric"><span className="k">{tr("输出")}</span><span className="v">{fmtTokens(usage.output)}</span></div>
-                <div className="ctx-metric"><span className="k">{tr("缓存读取")}</span><span className="v">{fmtTokens(usage.cacheRead)}</span></div>
-                <div className="ctx-metric"><span className="k">{tr("缓存写入")}</span><span className="v">{fmtTokens(usage.cacheWrite)}</span></div>
-                <div className="ctx-metric"><span className="k">{tr("总 tokens")}</span><span className="v">{fmtTokens(usage.totalTokens)}</span></div>
-                <div className="ctx-metric">
-                  <span className="k">{tr("缓存命中")}</span>
-                  <span className={`v${cacheHit != null && cacheHit >= 50 ? " good" : ""}`}>
-                    {cacheHit != null ? `${cacheHit}%` : "—"}
-                  </span>
-                </div>
-                <div className="ctx-metric">
-                  <span className="k">{tr("消息")}</span>
-                  <span className="v">{stats ? (stats.totalMessages ?? 0) : "—"}</span>
-                </div>
-                <div className="ctx-metric">
-                  <span className="k">{tr("工具调用")}</span>
-                  <span className="v">{stats ? (stats.toolCalls ?? 0) : "—"}</span>
-                </div>
-              </div>
-            </>
-          )}
-
-          <div className="ctx-divider" />
-          <div className="ctx-switches">
-            <div className="ctx-switch-row">
-              <span>{tr("自动压缩")}</span>
-              <button
-                type="button"
-                role="switch"
-                className="ctx-switch"
-                aria-checked={autoCompaction === true}
-                aria-label={tr("自动压缩")}
-                disabled={autoCompaction === null}
-                onClick={() => void toggleAutoCompaction()}
-                title={tr("上下文接近上限时由 pi 自动压缩（仅当前会话）")}
-              >
-                <span className="ctx-switch-thumb" />
-              </button>
-            </div>
-            <div className="ctx-switch-row">
-              <span>{tr("自动重试")}</span>
-              <button
-                type="button"
-                role="switch"
-                className="ctx-switch"
-                aria-checked={autoRetry === true}
-                aria-label={tr("自动重试")}
-                disabled={autoRetry === null}
-                onClick={() => void toggleAutoRetry()}
-                title={tr("模型请求失败时由 pi 自动重试（仅当前会话）")}
-              >
-                <span className="ctx-switch-thumb" />
-              </button>
-            </div>
-          </div>
-
-          {onCompact && (
+          {(onCompact || onOpenDetails) && (
             <div className="ctx-compact">
               {compactFormOpen ? (
                 <div className="ctx-compact-form">
@@ -400,22 +275,45 @@ export function ContextMeter({
                     <button type="button" className="ctx-btn-ghost" disabled={compactBusy} onClick={cancelCompact}>
                       {tr("取消")}
                     </button>
-                    <button type="button" className="ctx-btn-primary" disabled={compactDisabled} onClick={() => void submitCompact()}>
+                    <button
+                      type="button"
+                      className="ctx-btn-primary"
+                      disabled={compactDisabled}
+                      onClick={() => void submitCompact()}
+                    >
                       {compactBusy ? tr("压缩中…") : tr("开始压缩")}
                     </button>
                   </div>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  className="ctx-compact-btn"
-                  disabled={compactDisabled}
-                  onClick={() => setCompactFormOpen(true)}
-                  title={tr("压缩历史为摘要，释放上下文窗口")}
-                >
-                  <CompressIcon size={12} />
-                  {compactBusy ? tr("压缩中…") : tr("压缩上下文…")}
-                </button>
+                <div className="ctx-actions">
+                  {onCompact && (
+                    <button
+                      type="button"
+                      className="ctx-compact-btn"
+                      disabled={compactDisabled}
+                      onClick={() => setCompactFormOpen(true)}
+                      title={tr("压缩历史为摘要，释放上下文窗口")}
+                    >
+                      <CompressIcon size={12} />
+                      {compactBusy ? tr("压缩中…") : tr("压缩上下文")}
+                    </button>
+                  )}
+                  {onOpenDetails && (
+                    <button
+                      type="button"
+                      className={`ctx-detail-btn${onCompact ? "" : " ctx-detail-wide"}`}
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenDetails();
+                      }}
+                      title={tr("在右侧边栏查看上下文结构")}
+                    >
+                      {tr("上下文结构")}
+                      <ArrowRightIcon size={12} />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

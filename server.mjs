@@ -23,6 +23,7 @@ import { createSseChannel, createDeltaCoalescer, diffSessionList } from "./serve
 import { createRadiusRemote } from "./server/radius-remote.mjs";
 import { createWatchShare } from "./server/watch-share.mjs";
 import { createVoiceService, VoiceError, VOICE_MAX_BYTES } from "./server/voice.mjs";
+import { getNetSpeed } from "./server/net-speed.mjs";
 import {
   json,
   jsonWithEtag,
@@ -1001,6 +1002,11 @@ const server = createServer(async (req, res) => {
       sessionListChannel.send(res, `event: sessions\ndata: ${JSON.stringify(lastSessionListSnapshot)}\n\n`);
     }
     return;
+  }
+
+  if (path === "/api/net-speed" && req.method === "GET") {
+    const speed = await getNetSpeed();
+    return json(res, 200, speed ? { ok: true, ...speed } : { ok: false, up: null, down: null });
   }
 
   if (path === "/api/health") {

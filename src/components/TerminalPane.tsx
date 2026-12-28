@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -14,6 +14,20 @@ interface TerminalPaneProps {
   onQuote?: (text: string) => void;
   /** 终端字号（px），变更时自动重排 */
   fontSize?: number;
+  /** 同一 cwd 下多个终端的稳定槽位标识，用于 sessionStorage 分别恢复各自的保活 PTY */
+  slotId?: string;
+  /** 命令式句柄：外层关闭终端标签时调用 close() 销毁该终端的 PTY */
+  ref?: Ref<TerminalPaneHandle>;
+}
+
+export interface TerminalPaneHandle {
+  /** 显式关闭该终端：通知后端销毁 PTY 并清理本地恢复记录 */
+  close(): void;
+}
+
+/** 终端保活恢复键：带槽位时按终端分别记录，不带时沿用旧单终端键 */
+function termIdKey(cwd: string, slotId?: string) {
+  return slotId ? `piweb.termId.${cwd}.${slotId}` : `piweb.termId.${cwd}`;
 }
 
 type ConnStatus = "idle" | "connecting" | "connected" | "exited" | "error";
@@ -165,6 +179,12 @@ function currentTermTheme() {
   );
 }
 
+/** 终端字体族复用 CSS 令牌 --font-terminal，保证与全站等宽字体一致 */
+function terminalFontFamily() {
+  const value = getComputedStyle(document.documentElement).getPropertyValue("--font-terminal").trim();
+  return value || "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+}
+
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
 
 /** 根据 xterm 选区计算引用浮层（文本 + 视口内位置）；无选区或不可见时返回 null */
@@ -208,10 +228,12 @@ function termQuotePopup(term: Terminal): SelectionQuotePopup | null {
   return { text, ...placeSelectionQuote(centerX, topY, bottomY) };
 }
 
-export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SIZE_DEFAULT }: TerminalPaneProps) {
+export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SIZE_DEFAULT, slotId, ref }: TerminalPaneProps) {
   const tr = useT();
   const trRef = useRef(tr);
   trRef.current = tr;
+  const cwdRef = useRef(cwd);
+  cwdRef.current = cwd;
 
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -350,7 +372,7 @@ export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SI
         reconnectAttemptRef.current = 0;
         hasConnectedOnceRef.current = true;
         try {
-          sessionStorage.setItem(`piweb.termId.${targetCwd}`, msg.id);
+          sessionStorage.setItem(termIdKey(targetCwd, slotId), msg.id);
         } catch (e) {
       void e;
     }
@@ -396,7 +418,7 @@ export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SI
         fatalRef.current = true;
         termIdRef.current = null;
         try {
-          sessionStorage.removeItem(`piweb.termId.${targetCwd}`);
+          sessionStorage.removeItem(termIdKey(targetCwd, slotId));
         } catch (e) {
       void e;
     }
@@ -448,7 +470,7 @@ export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SI
     // 当前标签页内刷新页面时，尝试找回该目录之前的保活终端
     let savedId: string | null = null;
     try {
-      savedId = sessionStorage.getItem(`piweb.termId.${targetCwd}`);
+      savedId = sessionStorage.getItem(termIdKey(targetCwd, slotId));
     } catch (e) {
       void e;
     }
@@ -457,7 +479,7 @@ export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SI
     const term = new Terminal({
       cursorBlink: true,
       fontSize,
-      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+      fontFamily: terminalFontFamily(),
       lineHeight: 1.35,
       scrollback: 5000,
       theme: currentTermTheme(),
@@ -588,6 +610,28 @@ export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SI
       cancelAnimationFrame(raf);
     };
   }, []);
+
+  function close() {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(JSON.stringify({ type: "kill" }));
+      } catch (e) {
+        void e;
+      }
+    }
+    const targetCwd = cwdRef.current;
+    if (targetCwd) {
+      try {
+        sessionStorage.removeItem(termIdKey(targetCwd, slotId));
+      } catch (e) {
+        void e;
+      }
+    }
+    teardownSession();
+  }
+
+  useImperativeHandle(ref, () => ({ close }), []);
 
   function restart() {
     if (!cwd) return;
