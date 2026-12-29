@@ -1352,6 +1352,9 @@ export function ChatThread({
   }
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
+  // 记录聊天区上一次高度：底部请求卡片出现/收起会压缩聊天区，
+  // 由此触发的 scroll 事件不代表用户上翻
+  const lastClientHeightRef = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
   const [localBookmarks, setLocalBookmarks] = useState<Record<string, string>>(() => loadBookmarks(sessionId));
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
@@ -1528,7 +1531,30 @@ export function ChatThread({
     pinnedRef.current = true;
     setAtBottom(true);
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) {
+      lastClientHeightRef.current = el.clientHeight;
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [sessionId]);
+
+  // 聊天区高度变化（如底部确认/选择卡片出现、收起）时，若此前贴底则继续保持贴底，
+  // 避免浏览器滚动锚定把视口留在原处、却显示“回到底部”提示
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    lastClientHeightRef.current = el.clientHeight;
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const h = el.clientHeight;
+      if (h === lastClientHeightRef.current) return;
+      lastClientHeightRef.current = h;
+      if (pinnedRef.current) {
+        el.scrollTop = el.scrollHeight;
+        setAtBottom(true);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [sessionId]);
 
   useEffect(() => {
@@ -1884,6 +1910,15 @@ export function ChatThread({
         onKeyUp={handleSelectionEnd}
         onScroll={(e) => {
           const el = e.currentTarget;
+          // 容器高度变化引起的滚动（卡片出现/收起导致浏览器调整 scrollTop）不算用户上翻
+          if (lastClientHeightRef.current && el.clientHeight !== lastClientHeightRef.current) {
+            lastClientHeightRef.current = el.clientHeight;
+            if (pinnedRef.current) {
+              el.scrollTop = el.scrollHeight;
+              setAtBottom(true);
+              return;
+            }
+          }
           const near = isNearBottom(el);
           pinnedRef.current = near;
           setAtBottom(near);

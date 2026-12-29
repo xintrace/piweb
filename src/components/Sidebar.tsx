@@ -1166,10 +1166,10 @@ export function Sidebar({
       )}
 
       {(archivedSessions.length > 0 || showArchived) && (
-        <div className={`sb-archived${showArchived ? " expanded" : ""}`}>
+        <div className={`sb-archived${selectMode ? " selecting" : ""}`}>
           <div className="sb-archived-top">
             <button type="button" className="sb-archived-head" onClick={() => setShowArchived((v) => !v)} aria-expanded={showArchived}>
-              <ArchiveIcon size={14} />
+              <span className="sb-archived-icon"><ArchiveIcon size={14} /></span>
               <span>{tr("已归档")}</span>
               {archivedProjectFilter && (
                 <span className="sb-archived-scope" title={archivedProjectFilter}>

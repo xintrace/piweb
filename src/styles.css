@@ -417,8 +417,7 @@ html.piweb-macos-shell .sb-history {
   padding: 0 10px; align-self: stretch;
   font-size: calc(13px * var(--ui-scale)); color: inherit; text-align: left;
 }
-.main-tab-main .main-tab-select { font-weight: 600; }
-.main-tab-main:not(.active) .main-tab-select { font-weight: 500; }
+.main-tab-select { font-weight: 400; }
 .main-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .main-tab.branch-history .main-tab-title { color: var(--amber); }
 .main-branch-trigger {
@@ -2171,8 +2170,13 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   transition: background .1s, color .1s;
 }
 .sb-archived-head {
-  display: flex; align-items: center; gap: 6px;
+  display: flex; align-items: center; gap: 8px;
   padding: 6px 8px; min-height: 30px; border-radius: 7px;
+}
+/* 归档图标与账户头像同宽（24px）居中对齐，标题文字与账户名左缘对齐 */
+.sb-archived-icon {
+  flex: none; width: 24px; height: 24px;
+  display: inline-flex; align-items: center; justify-content: center;
 }
 /* 折叠箭头统一在行尾（与账户行箭头对齐）；计数紧跟标题 */
 .sb-archived-caret { margin-left: auto; flex: none; display: inline-flex; align-items: center; color: var(--faint); transition: color .1s; }
@@ -2184,7 +2188,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   transition: background .1s, color .1s;
 }
 .sb-archived-head:hover .sb-archived-count { background: var(--bg-selected); color: var(--muted); }
-/* 管理：默认隐藏，悬停 / 键盘聚焦 / 展开时出现在箭头左侧，不挤动布局 */
+/* 管理：默认隐藏，悬停 / 键盘聚焦 / 批量管理时出现在箭头左侧，不挤动布局 */
 .sb-archived-manage {
   position: absolute; right: 25px; top: 50%; transform: translateY(-50%);
   padding: 1px 6px; border-radius: 5px;
@@ -2195,7 +2199,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 }
 .sb-archived-top:hover .sb-archived-manage,
 .sb-archived-top:focus-within .sb-archived-manage,
-.sb-archived.expanded .sb-archived-manage { opacity: 1; pointer-events: auto; }
+.sb-archived.selecting .sb-archived-manage { opacity: 1; pointer-events: auto; }
 .sb-archived-manage:hover { background: var(--bg-selected); color: var(--text); }
 .sb-archived-list { flex: 1 1 auto; overflow-y: auto; min-height: 0; margin-top: 2px; }
 .sb-archived-empty { padding: 4px 10px; font-size: calc(11px * var(--ui-scale)); color: var(--faint); }
@@ -2261,7 +2265,6 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 
 /* 侧栏底部设置入口 */
 .sb-foot { flex: none; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
-.sb-archived + .sb-foot { border-top: 0; padding-top: 2px; margin-top: 0; }
 .sb-settings {
   display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 5px 8px; border-radius: 6px;
@@ -3101,10 +3104,12 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 }
 /* 消息包装：悬停显示操作按钮（复制/引用/书签）；跳转时短暂高亮 */
 .msg-wrap { position: relative; }
+/* 操作按钮排在消息下方右侧并预留空间，避免覆盖正文（触屏模式改为流内常显） */
+.msg-wrap:has(> .msg-actions) { padding-bottom: 24px; margin-bottom: -12px; }
 .msg-actions {
-  position: absolute; top: -6px; right: -4px; z-index: 2;
+  position: absolute; bottom: 0; right: 0; z-index: 2;
   display: inline-flex; align-items: center; gap: 2px;
-  padding: 2px;
+  padding: 1px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 7px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, .06);
   opacity: 0; transition: opacity .12s;
@@ -3114,7 +3119,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .msg-wrap .msg-actions:has(.msg-bookmark.on) { opacity: 1; }
 .msg-action {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 5px;
+  width: 20px; height: 20px; border-radius: 5px;
   color: var(--faint);
   transition: color .12s, background .12s;
 }
@@ -4875,6 +4880,7 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
   .rail-lock { width: 18px; height: 18px; border-radius: 5px; }
   .rail-menu { width: min(280px, calc(100vw - 52px)); right: calc(100% + 4px); top: 4px; bottom: 4px; }
   /* 触屏没有悬停：操作按钮排到消息下方靠右，常显但不遮挡正文 */
+  .msg-wrap:has(> .msg-actions) { padding-bottom: 0; margin-bottom: 0; }
   .msg-actions {
     position: static;
     display: flex;
