@@ -2473,6 +2473,8 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .composer-input-wrap { position: relative; }
 .composer-input-wrap textarea {
   position: relative; z-index: 1; background: transparent;
+  /* 回到块级布局：默认 inline-block 会留出基线空隙，把输入框撑高约 6px */
+  display: block;
   white-space: pre-wrap; overflow-wrap: break-word;
 }
 .composer-input-wrap.has-ref-tokens textarea { color: transparent; caret-color: var(--text); }

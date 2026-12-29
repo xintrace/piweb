@@ -638,6 +638,12 @@ function buildRoundMeta(messages: Message[], cwd: string | null): Map<number, Ro
     if (i !== messages.length && messages[i]?.kind !== "user") continue;
     if (i > start) {
       const round = messages.slice(start, i);
+      // 只有用户消息、尚无助手回复的轮次（如首条消息刚发出、仍在生成）不生成轮末信息栏，
+      // 避免会话一开始就出现「分支 / 标签」按钮
+      if (!round.some((m) => m.kind === "assistant")) {
+        start = i;
+        continue;
+      }
       const meta: RoundMeta = { files: collectRoundFileChanges(round, cwd), stats: collectRoundStats(round) };
       for (let k = round.length - 1; k >= 0; k -= 1) {
         const m = round[k];
