@@ -1889,7 +1889,7 @@ const hostReaper = setInterval(() => {
   for (const host of new Set(rpcHosts.values())) {
     if (host.running || host.pending.size > 0) continue;
     if (now - (host.lastUsed ?? 0) < HOST_IDLE_MS) continue;
-    closeHost(host);
+    closeHost(host, "idle");
   }
 }, 60 * 1000);
 hostReaper.unref?.();
@@ -3266,7 +3266,7 @@ async function handleRequest(req, res, url, path) {
     try {
       const body = await readJsonBody(req);
       const host = body.key ? rpcHosts.get(body.key) : null;
-      if (host) closeHost(host);
+      if (host) closeHost(host, "closed");
       return json(res, 200, { ok: true });
     } catch (e) {
       return json(res, 502, { error: String(e) });

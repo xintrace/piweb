@@ -1182,8 +1182,11 @@ export function App() {
       return;
     }
     const exitReason = String(rec.reason ?? "");
-    if (rec.type === "host_exit" && (exitReason === "restart" || exitReason === "session_moved")) {
-      // 用户主动重启 host（配置更新）：不是错误，按当前状态收束即可
+    if (
+      rec.type === "host_exit" &&
+      (exitReason === "restart" || exitReason === "session_moved" || exitReason === "idle" || exitReason === "closed" || exitReason === "session_deleted")
+    ) {
+      // 主动关闭 host（重启、会话移动/删除、放弃草稿、空闲回收）：不是错误，按当前状态收束即可
       setStreaming(false);
       setPendingSend(false);
       applyQueue([]);
@@ -1191,7 +1194,8 @@ export function App() {
       return;
     }
     if (rec.type === "host_exit" || rec.type === "host_error") {
-      const message = String(rec.message ?? tr("退出 {code}", { code: String(rec.code ?? "") }));
+      const exitCode = rec.code != null ? String(rec.code) : String(rec.signal ?? "");
+      const message = String(rec.message ?? tr("退出 {code}", { code: exitCode }));
       if (rec.type === "host_error" && rec.code === "PI_UNAVAILABLE") reportPiMissing(message);
       else setRpcError(message);
       setStreaming(false);
