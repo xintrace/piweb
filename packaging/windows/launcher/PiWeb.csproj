@@ -20,5 +20,6 @@
     <!-- 在 macOS/Linux 上交叉编译 net48 需要的引用程序集 -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 </Project>

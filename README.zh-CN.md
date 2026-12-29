@@ -53,7 +53,23 @@ npm run dev       # Vite 开发服务器，端口 30143，将 /api 代理到 301
 | macOS（Intel） | [piweb-macos-x64.zip](https://github.com/xintrace/piweb/releases/latest/download/piweb-macos-x64.zip) | macOS 13.5 或更高 |
 | Windows x64 | [piweb-windows-x64.zip](https://github.com/xintrace/piweb/releases/latest/download/piweb-windows-x64.zip) | Windows 10 / 11 |
 
-桌面 App 自带 Node.js，在原生窗口（macOS 用 WKWebView，Windows 用 WebView2）里打开 piweb，目标机器无需安装 Node.js，只需要 `PATH` 里有 `pi` CLI。从源码本地构建：
+桌面 App 自带 Node.js，在原生窗口（macOS 用 WKWebView，Windows 用 WebView2）里打开 piweb，目标机器无需安装 Node.js，只需要 `PATH` 里有 `pi` CLI。
+
+**macOS 安装**
+
+1. 下载对应架构的 zip 并解压，得到 `Pi Web.app`，拖进「应用程序」。
+2. 首次打开会被 Gatekeeper 拦截（app 未公证）：到「系统设置 → 隐私与安全性」点「仍要打开」，或右键 app 选「打开」。
+3. 之后从「应用程序」或 Dock 打开即可。服务日志在 `~/Library/Logs/PiWeb/server.log`。
+
+**Windows 安装**
+
+1. 下载 `piweb-windows-x64.zip`，解压到一个固定目录（不要在压缩包里直接运行）。
+2. 双击 `PiWeb.exe`。首次启动若出现 SmartScreen 提示，点「更多信息 → 仍要运行」。
+3. 需要 Windows 10 / 11 x64、.NET Framework 4.8（系统自带）、WebView2 Runtime（Windows 11 自带，缺失时会退回默认浏览器打开）以及 `PATH` 中的 `pi` CLI。
+
+桌面 App 支持检测更新与在线更新：有新版本时输入框底部的版本状态会给出提示，菜单 **Pi Web → Check for Updates…**（Windows 为 **Help → Check for Updates…**）可打开更新面板，自动下载对应平台的安装包、校验 SHA-256，重启后替换旧版本。发布新版本只需推送 `v*` tag，`.github/workflows/release.yml` 会构建各平台 zip 并生成 `latest.json` 上传到 GitHub Release。
+
+从源码本地构建：
 
 ```bash
 npm run app:mac   # -> packaging/macos/out/piweb-macos-<arch>.zip

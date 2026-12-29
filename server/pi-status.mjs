@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { homedir } from "node:os";
 
 const PROBE_TTL_MS = 3000;
 const PROBE_TIMEOUT_MS = 5000;
@@ -39,7 +40,9 @@ function probeVersion(bin) {
     execFile(
       bin,
       ["--version"],
-      { timeout: PROBE_TIMEOUT_MS, maxBuffer: 64 * 1024, windowsHide: true },
+      // 显式指定有效 cwd：server 进程自身的工作目录可能被删除（例如重新打包 App 覆盖 payload），
+      // 继承该目录会导致子进程 getcwd 失败、被误判为 pi 不可用
+      { timeout: PROBE_TIMEOUT_MS, maxBuffer: 64 * 1024, windowsHide: true, cwd: homedir() },
       (error, stdout, stderr) => {
         if (error) {
           resolve({ error, version: null });

@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import hljs from "highlight.js/lib/common";
 import { fsFile, gitDiff, openInSystem } from "../api";
-import { ArrowDownIcon, ArrowUpIcon, CloseIcon, DiffIcon, EyeIcon, FileIcon } from "./Icons";
+import { ArrowDownIcon, ArrowUpIcon, CloseIcon, DiffIcon, EyeIcon, FileIcon, MoreIcon, SearchIcon } from "./Icons";
 import { Markdown } from "../markdown";
 import { useT } from "../i18n";
 import { SelectionQuoteButton, useDomSelectionQuote } from "./SelectionQuote";
@@ -249,6 +249,8 @@ export function FileViewer({
   locate,
   onQuote,
   reloadTick = 0,
+  initialMode = null,
+  modeRequest = null,
 }: {
   cwd: string;
   path: string;
@@ -258,9 +260,13 @@ export function FileViewer({
   onQuote?: (text: string) => void;
   /** 外部刷新计数：变化时重新读取文件内容与 diff */
   reloadTick?: number;
+  /** 初始查看模式（从 Diff 页签打开时指定 diff） */
+  initialMode?: "content" | "preview" | "diff" | null;
+  /** 外部模式切换请求：tick 变化时切到 mode（null 表示回到按文件类型的默认模式） */
+  modeRequest?: { mode: "content" | "preview" | "diff" | null; tick: number } | null;
 }) {
   const tr = useT();
-  const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
+  const { openRevealMenu, openRevealMenuAt, menuElement: revealMenu } = useRevealInFinderMenu();
   const [text, setText] = useState<string | null>(null);
   const [binary, setBinary] = useState(false);
   const [externalError, setExternalError] = useState<string | null>(null);
@@ -273,7 +279,7 @@ export function FileViewer({
     apply: applyQuote,
   } = useDomSelectionQuote({ root: bodyRef, onQuote });
   const [mode, setMode] = useState<"content" | "preview" | "diff">(() =>
-    isMarkdownPath(path) ? "preview" : "content",
+    initialMode ?? (isMarkdownPath(path) ? "preview" : "content"),
   );
   const isMarkdown = isMarkdownPath(path);
   const [findOpen, setFindOpen] = useState(false);
@@ -285,12 +291,22 @@ export function FileViewer({
 
   // 切换文件时重置视图：Markdown 默认渲染预览，其它文件默认源码；同时关闭查找
   useEffect(() => {
-    setMode(isMarkdownPath(path) ? "preview" : "content");
+    setMode(initialMode ?? (isMarkdownPath(path) ? "preview" : "content"));
     setFindOpen(false);
     setFindQuery("");
     setFindIndex(0);
     setPreviewMatches([]);
+    // initialMode 仅用于每次文件切换时的初始状态，不单独触发重置
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
+
+  // 外部模式切换请求（如从 Diff 页签点击已打开的文件）：tick 变化时切到目标模式
+  useEffect(() => {
+    if (!modeRequest) return;
+    setMode(modeRequest.mode ?? (isMarkdownPath(path) ? "preview" : "content"));
+    // 只响应 tick 变化，避免父组件重渲染时覆盖用户手动切换的模式
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modeRequest?.tick]);
 
   // 切换文件/视图模式时清掉残留的引用浮层
   useEffect(() => {
@@ -568,6 +584,33 @@ export function FileViewer({
             <span className="del">-{diffStats.del}</span>
           </span>
         )}
+        <button
+          type="button"
+          className="icon-btn sm viewer-icon-btn"
+          aria-label={tr("在文件中查找")}
+          title={tr("在文件中查找（⌘F / Ctrl+F）")}
+          onClick={() => {
+            setFindOpen(true);
+            requestAnimationFrame(() => {
+              findInputRef.current?.focus();
+              findInputRef.current?.select();
+            });
+          }}
+        >
+          <SearchIcon size={13} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn sm viewer-icon-btn"
+          aria-label={tr("文件操作")}
+          title={tr("文件操作")}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            openRevealMenuAt(Math.max(8, r.right - 176), r.bottom + 4, cwd, path);
+          }}
+        >
+          <MoreIcon size={13} />
+        </button>
       </div>
       {findOpen && (
         <div className="viewer-find">

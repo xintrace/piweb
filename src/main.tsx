@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { installMacShellWindowDrag } from "./desktopShell";
 import { WatchPage } from "./components/WatchPage";
 import "highlight.js/styles/github.css";
 import "./hljs-dark.css";
@@ -23,6 +24,8 @@ if (window.parent !== window) {
   announceReady();
   window.setTimeout(announceReady, 400);
 }
+
+installMacShellWindowDrag();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

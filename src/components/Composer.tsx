@@ -1000,6 +1000,7 @@ export function Composer({
             <div className="hint-info">
               {meta}
               {status}
+              <VersionStatus compact />
               {running && <span className="hint-keys">{tr("Esc 中断")}</span>}
               {!running && value.startsWith("!") && (
                 <span className="hint-shell hint-keys">

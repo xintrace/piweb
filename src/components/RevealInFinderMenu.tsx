@@ -18,12 +18,17 @@ export function useRevealInFinderMenu() {
   const tr = useT();
   const [menu, setMenu] = useState<RevealMenuState | null>(null);
 
+  const openRevealMenuAt = useCallback((x: number, y: number, cwd: string | null, path: string) => {
+    if (!cwd) return;
+    setMenu({ cwd, path, x, y });
+  }, []);
+
   const openRevealMenu = useCallback((e: MouseEvent, cwd: string | null, path: string) => {
     if (!cwd) return;
     e.preventDefault();
     e.stopPropagation();
-    setMenu({ cwd, path, x: e.clientX, y: e.clientY });
-  }, []);
+    openRevealMenuAt(e.clientX, e.clientY, cwd, path);
+  }, [openRevealMenuAt]);
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -129,5 +134,5 @@ export function useRevealInFinderMenu() {
     </div>
   ) : null;
 
-  return { openRevealMenu, menuElement };
+  return { openRevealMenu, openRevealMenuAt, menuElement };
 }

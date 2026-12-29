@@ -379,6 +379,20 @@ button:focus-visible, textarea:focus-visible {
 }
 .head.sb-closed { padding-left: 44px; }
 
+/* ===== macOS 桌面壳：隐藏系统标题栏后，为左上角红黄绿按钮让位 ===== */
+html.piweb-macos-shell .sidebar { padding-top: 38px; }
+html.piweb-macos-shell .head.sb-closed { padding-left: 110px; }
+html.piweb-macos-shell .head-expand-btn { left: 78px; }
+/* 侧栏顶部空白条内放会话浏览历史按钮（后退/前进），仅在桌面壳显示 */
+.sb-history { display: none; }
+html.piweb-macos-shell .sb-history {
+  position: absolute; top: 0; right: 8px; height: 38px; z-index: 6;
+  display: inline-flex; align-items: center; gap: 2px;
+}
+.sb-history-btn { width: 24px; height: 24px; border-radius: 5px; color: var(--muted); }
+.sb-history-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.sb-history-btn:disabled { opacity: .32; cursor: default; }
+
 /* ===== 主区顶部标签栏：主会话 + 多个临时对话标签 ===== */
 .main-tabs {
   flex: 1; min-width: 0;
@@ -887,9 +901,6 @@ button:focus-visible, textarea:focus-visible {
 .file-row.active { background: var(--bg-selected); color: var(--text); }
 .file-row .tag { margin-left: auto; font-size: calc(10px * var(--ui-scale)); color: var(--amber); }
 
-.diff-head { display: flex; gap: 6px; padding: 0 2px 6px; font: calc(11px * var(--ui-scale)) var(--font-mono); color: var(--muted); }
-.diff-head .add { color: var(--green); margin-left: auto; }
-.diff-head .del { color: var(--red); }
 .diff { font: calc(11px * var(--ui-scale))/1.6 var(--font-mono); border: 1px solid var(--line-soft); border-radius: 6px; overflow: hidden; }
 .diff .hunk { padding: 4px 8px; background: var(--bg); color: var(--faint); border-bottom: 1px solid var(--line-soft); }
 .diff .ln { display: flex; padding: 0 8px; white-space: pre; }
@@ -1160,6 +1171,7 @@ button:focus-visible, textarea:focus-visible {
   overflow-wrap: anywhere;
 }
 .version-status {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1183,6 +1195,56 @@ button:focus-visible, textarea:focus-visible {
 }
 .version-link:hover { color: var(--amber); border-bottom-color: currentColor; }
 .version-link.copied { color: var(--green); }
+.version-link.updating { color: var(--blue); }
+.version-update-pop {
+  position: fixed;
+  right: 24px;
+  bottom: 96px;
+  /* 需要盖过设置弹窗（z-index 200），否则从设置页打开时会被遮住 */
+  z-index: 260;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .12);
+  color: var(--text);
+  font-size: calc(12px * var(--ui-scale));
+  text-align: left;
+  white-space: normal;
+  cursor: default;
+  user-select: text;
+}
+.update-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.update-pop-title { font-size: calc(13px * var(--ui-scale)); font-weight: 600; }
+.update-pop-close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 5px; color: var(--faint);
+}
+.update-pop-close:hover { background: var(--bg-hover); color: var(--text); }
+.update-pop-section { display: flex; flex-direction: column; gap: 8px; }
+.update-pop-versions {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  color: var(--muted);
+}
+.update-pop-version-arrow { font-variant-numeric: tabular-nums; color: var(--text); }
+.update-pop-notes {
+  white-space: pre-line; max-height: 140px; overflow-y: auto;
+  line-height: 1.5; color: var(--muted);
+}
+.update-pop-meta { color: var(--faint); font-size: calc(11px * var(--ui-scale)); }
+.update-pop-note { color: var(--muted); line-height: 1.5; }
+.update-pop-error { color: var(--red); line-height: 1.5; overflow-wrap: anywhere; }
+.update-pop-link { color: var(--blue); text-decoration: none; }
+.update-pop-link:hover { text-decoration: underline; }
+.update-progress { height: 6px; border-radius: 3px; background: var(--bg-hover); overflow: hidden; }
+.update-progress-fill { height: 100%; background: var(--blue); transition: width .2s; }
+.update-pop-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.update-pop-actions .btn { padding: 4px 12px; border-radius: 6px; }
 /* 手机端底栏空间有限：隐藏版本号，避免挤压模型/思考控件 */
 @media (max-width: 900px) {
   .hint .version-status { display: none; }
@@ -1293,11 +1355,6 @@ button:focus-visible, textarea:focus-visible {
 .change-row.active { background: var(--bg-selected); color: var(--text); }
 .change-code { width: 12px; flex: none; font: calc(11px * var(--ui-scale)) var(--font-mono); color: var(--amber); }
 .change-path { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.diff-view {
-  font: calc(11px * var(--ui-scale))/1.6 var(--font-mono);
-  border: 1px solid var(--line-soft); border-radius: 6px;
-  overflow: auto; max-height: 60vh;
-}
 .diff-line { padding: 0 8px; white-space: pre; color: var(--muted); }
 .diff-line.add { background: var(--green-soft); color: var(--green); }
 .diff-line.del { background: var(--red-soft); color: var(--red); }
@@ -2743,6 +2800,14 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   font-size: calc(11px * var(--ui-scale)); color: var(--faint); font-variant-numeric: tabular-nums;
   padding: 0 6px; border-radius: 999px; background: var(--bg-hover); line-height: 17px;
 }
+.rail-menu-close {
+  margin-left: auto; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+  transition: background .1s, color .1s;
+}
+.rail-menu-close:hover { background: var(--bg-hover); color: var(--text); }
 .rail-menu-earlier-row { display: flex; flex-direction: column; gap: 6px; margin: 6px 6px 0; }
 .rail-menu-earlier-row .rail-menu-earlier { flex: none; width: 100%; margin: 0; white-space: nowrap; }
 .rail-menu-earlier {
@@ -6805,3 +6870,136 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
 .cs-turn-bar:hover { background: var(--blue); opacity: 1; }
 .cs-turn-bar.last { background: var(--blue); opacity: 1; }
 .cs-turns-foot { display: flex; justify-content: space-between; margin-top: 5px; font-size: calc(10px * var(--ui-scale)); color: var(--faint); }
+
+/* ===== 文件操作按钮：文件行/变更行/查看器头部的「⋯」菜单入口（触屏无右键的替代） ===== */
+.file-row-wrap,
+.change-row-wrap { display: flex; align-items: center; gap: 2px; }
+.file-row-wrap .file-row,
+.change-row-wrap .change-row { flex: 1; min-width: 0; }
+.file-row-more,
+.edited-file-more {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 5px; color: var(--faint);
+  opacity: 0; transition: opacity .1s, background .1s, color .1s;
+}
+.file-row-wrap:hover .file-row-more,
+.file-row-wrap:focus-within .file-row-more,
+.change-row-wrap:hover .file-row-more,
+.change-row-wrap:focus-within .file-row-more,
+.edited-file-item:hover .edited-file-more,
+.edited-file-item:focus-within .edited-file-more { opacity: 1; }
+.file-row-more:hover,
+.edited-file-more:hover { background: var(--bg-hover); color: var(--text); }
+.viewer-icon-btn { flex: none; }
+
+/* ===== 设置：版本与更新分组 ===== */
+.set-version-block {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-subtle);
+  font-size: calc(12px * var(--ui-scale)); color: var(--muted);
+}
+.set-version-block .version-status { justify-content: flex-start; }
+
+/* ===== 手机端：补齐桌面专属入口（会话历史导航、文件操作、版本与更新等） ===== */
+@media (max-width: 900px) {
+  /* 侧栏抽屉顶部显示会话历史后退/前进（原本仅 macOS 桌面壳可见） */
+  .sb-history {
+    position: static; display: flex; align-items: center; justify-content: flex-end;
+    gap: 4px; margin-bottom: 2px;
+  }
+  .sb-history-btn { width: 36px; height: 36px; border-radius: 8px; color: var(--muted); }
+  .sb-history-btn:disabled { opacity: .32; }
+  .sidebar > .sb-history { display: flex; }
+
+  /* 文件/变更/编辑文件行的「⋯」在触屏常显并放大触控区 */
+  .file-row-more,
+  .edited-file-more { opacity: 1; width: 32px; height: 32px; }
+  .file-row { padding-right: 4px; }
+  .change-row-wrap .change-row { padding-right: 4px; }
+  .file-row-wrap,
+  .change-row-wrap { gap: 0; }
+
+  /* 查看器头部：返回内容/查找/更多按钮触控尺寸 */
+  .viewer-head { gap: 4px; flex-wrap: wrap; }
+  .viewer-tab { min-height: 32px; padding: 4px 8px; font-size: calc(12px * var(--ui-scale)); }
+  .viewer-icon-btn { width: 34px; height: 34px; }
+  .viewer-find { padding: 4px 6px; }
+  .viewer-find-input { height: 30px; font-size: calc(15px * var(--ui-scale)); }
+  .viewer-find-btn { width: 30px; height: 30px; }
+
+  /* 面板顶部页签与按钮触控目标 */
+  .panel-head .panel-tab .tab { padding: 10px 10px; }
+  .panel-menu-btn { width: 34px; height: 34px; }
+  .panel-close { width: 34px; height: 34px; }
+  .file-tab-main { min-height: 32px; }
+  .term-tab-main { min-height: 32px; }
+
+  /* 版本状态浮层贴底铺满，避免超出视口 */
+  .version-update-pop { right: 12px; left: 12px; bottom: 84px; width: auto; max-width: none; }
+
+  /* 项目菜单上移/下移在触屏可点（ctx-menu 本身已有滚动） */
+  .ctx-menu-item { padding: 9px 12px; font-size: calc(13px * var(--ui-scale)); }
+
+  /* Mermaid 预览弹层在窄屏改为全屏，头部操作换行 */
+  .mermaid-modal { padding: 8px; align-items: stretch; }
+  .mermaid-modal-panel { width: 100%; height: 100%; max-height: none; border-radius: 10px; }
+  .mermaid-modal-head { flex-wrap: wrap; align-items: flex-start; gap: 6px; padding: 8px 10px; }
+  .mermaid-modal-actions { width: 100%; gap: 4px; }
+  .mermaid-modal-btn { padding: 6px 10px; font-size: calc(12px * var(--ui-scale)); }
+  .mermaid-modal-zoom-slider { width: 96px; }
+  .mermaid-modal-body { padding: 10px; }
+  .mermaid-block .mermaid-resize { height: 22px; }
+
+  /* 上下文页签：窄屏指标单列，避免两列过挤 */
+  .cs-metrics { grid-template-columns: 1fr; column-gap: 0; row-gap: 6px; }
+  .cs-ov-big { font-size: calc(19px * var(--ui-scale)); }
+  .cs-sec { margin-top: 18px; }
+  .cs-top-head { padding: 8px 4px; }
+  .cs-switch-row { padding: 8px 0; }
+  .cs-switch { width: 44px; height: 26px; }
+  .cs-switch-thumb { top: 3px; left: 3px; width: 20px; height: 20px; }
+  .cs-switch[aria-checked="true"] .cs-switch-thumb { transform: translateX(18px); }
+
+  /* 上下文弹层（输入框上方）：窄屏限制为视口宽度内并允许纵向滚动 */
+  .hint-pop.ctx-pop {
+    left: auto; right: 0; width: min(330px, calc(100vw - 24px)); max-width: none;
+    max-height: min(70dvh, 520px); overflow-y: auto;
+  }
+  .ctx-actions { gap: 8px; }
+  .ctx-compact-btn { min-height: 40px; }
+  .ctx-detail-btn { min-height: 40px; padding: 6px 12px; }
+  .ctx-btn-ghost, .ctx-btn-primary { min-height: 36px; padding: 6px 12px; }
+  .ctx-refresh { width: 36px; height: 36px; justify-content: center; }
+
+  /* 设置里的版本与更新块：纵向排列，便于点击检查更新 */
+  .set-version-block { flex-direction: column; align-items: flex-start; }
+  .set-version-block .set-mini-btn { width: 100%; height: 40px; }
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .file-row-more, .edited-file-more { opacity: 1; }
+}
+
+/* 手机端：会话导航线触屏交互尺寸与菜单贴边（侧栏抽屉打开时不再遮挡主区） */
+@media (max-width: 900px) {
+  .msg-rail { width: 24px; }
+  .rail-node { width: 9px; height: 9px; }
+  .rail-node.user { width: 11px; height: 11px; }
+  /* 触屏放大后靠右对齐，避免超出 24px 宽的导航线导致横向溢出；
+     图标按钮宽 34px 会向左探出导航线 10px：上提避开底部输入框/发送按钮，并加边框与阴影避免与白色输入框粘连；
+     菜单横向再让出间距，纵向也止于按钮上方，彻底避免遮挡，并提高层级作为兜底 */
+  .rail-lock {
+    left: auto; right: 2px; transform: none;
+    width: 34px; height: 34px; bottom: 16px; border-radius: 9px;
+    border: 1px solid var(--line);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+    z-index: 31;
+  }
+  .rail-lock svg { width: 15px; height: 15px; }
+  .rail-menu { width: min(300px, calc(100vw - 72px)); right: calc(100% + 18px); top: 4px; bottom: 60px; }
+  .rail-menu-close { width: 32px; height: 32px; }
+  .rail-menu-item { padding: 10px 10px 10px 14px; }
+  .rail-menu-item.assistant { padding-left: 20px; }
+  .rail-menu-earlier { padding: 9px 10px; }
+  .rail-menu::after { display: none; }
+}

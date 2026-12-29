@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isCoarsePointer } from "../appHelpers";
 import { useT } from "../i18n";
 import { ChatIcon } from "./Icons";
 
@@ -130,6 +131,28 @@ export function useDomSelectionQuote({
     };
   }, [popup, clear, apply]);
 
+  // 触屏设备没有可靠的 mouseup/keyup：监听选区变化（防抖 260ms）后自动浮出引用按钮
+  useEffect(() => {
+    if (!enabled || !onQuote) return;
+    if (typeof window === "undefined" || !isCoarsePointer()) return;
+    let timer = 0;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed) return;
+        capture();
+      }, 260);
+    };
+    document.addEventListener("selectionchange", schedule);
+    document.addEventListener("touchend", schedule, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("selectionchange", schedule);
+      document.removeEventListener("touchend", schedule);
+    };
+  }, [enabled, onQuote, capture]);
+
   // 卸载时丢弃残留的浮层引用
   useEffect(
     () => () => {
@@ -160,6 +183,7 @@ export function SelectionQuoteButton({
       title={showKbd ? tr("引用所选内容到输入框（快捷键 Q）") : tr("引用所选内容到输入框")}
       aria-label={tr("引用所选内容到输入框")}
       aria-keyshortcuts={showKbd ? "Q" : undefined}
+      onPointerDown={(e) => e.preventDefault()}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onQuote}
     >

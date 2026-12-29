@@ -87,11 +87,111 @@ export function cleanStatusText(raw: string): string {
   );
 }
 
-/** 浏览器桌面通知：未授权或环境不支持时静默跳过 */
+type NativeNotifyBridge = {
+  postMessage: (message: unknown) => void;
+};
+
+type NativeWebView = {
+  postMessage?: (message: unknown) => void;
+  addEventListener?: (type: string, listener: (event: MessageEvent) => void) => void;
+};
+
+const installedWebviews = new WeakSet<object>();
+
+type NativeNotifyWindow = Window & {
+  webkit?: { messageHandlers?: { piwebNotify?: NativeNotifyBridge } };
+  chrome?: { webview?: NativeWebView };
+  __piwebNotifyClick?: (tag: unknown) => void;
+  __piwebNotifyClose?: (tag: unknown) => void;
+};
+
+/** 获取桌面壳（macOS WKWebView / Windows WebView2）暴露的原生通知桥 */
+function getNativeNotifyBridge(): NativeNotifyBridge | null {
+  if (typeof window === "undefined") return null;
+  const w = window as NativeNotifyWindow;
+  const wkBridge = w.webkit?.messageHandlers?.piwebNotify;
+  if (wkBridge) return wkBridge;
+  const webview = w.chrome?.webview;
+  if (webview && webview.postMessage) {
+    const post = webview.postMessage.bind(webview);
+    return { postMessage: (message) => post(message) };
+  }
+  return null;
+}
+
+/** 原生通知待点击回调：按 tag 暂存，最多保留 64 条，避免长期泄漏 */
+const nativeNotifyActions = new Map<string, () => void>();
+
+function dispatchNativeNotifyClick(tag: unknown) {
+  if (typeof tag !== "string") return;
+  const cb = nativeNotifyActions.get(tag);
+  if (!cb) return;
+  nativeNotifyActions.delete(tag);
+  cb();
+}
+
+function closeNativeNotify(tag: unknown) {
+  if (typeof tag === "string") nativeNotifyActions.delete(tag);
+}
+
+function installNativeNotifyListener() {
+  if (typeof window === "undefined") return;
+  const w = window as NativeNotifyWindow;
+  // 重复安装是幂等的：同时兼容 WKWebView（直接调用全局函数）和 WebView2（webview 消息事件）
+  w.__piwebNotifyClick = dispatchNativeNotifyClick;
+  w.__piwebNotifyClose = closeNativeNotify;
+  const webview = w.chrome?.webview;
+  if (webview?.addEventListener && !installedWebviews.has(webview)) {
+    installedWebviews.add(webview);
+    webview.addEventListener("message", (event) => {
+      const data = event.data as { type?: unknown; tag?: unknown } | null;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "piweb-notify-click") dispatchNativeNotifyClick(data.tag);
+      else if (data.type === "piweb-notify-close") closeNativeNotify(data.tag);
+    });
+  }
+}
+
+/** 通过桌面壳原生桥发送通知；不支持原生桥时返回 false，交回浏览器 Notification */
+function nativeDesktopNotify(title: string, body: string, tag: string, onOpen?: () => void): boolean {
+  const bridge = getNativeNotifyBridge();
+  if (!bridge) return false;
+  if (onOpen) {
+    installNativeNotifyListener();
+    nativeNotifyActions.set(tag, onOpen);
+    if (nativeNotifyActions.size > 64) {
+      const oldest = nativeNotifyActions.keys().next().value;
+      if (typeof oldest === "string") nativeNotifyActions.delete(oldest);
+    }
+  } else {
+    nativeNotifyActions.delete(tag);
+  }
+  try {
+    bridge.postMessage({ type: "notify", title, body, tag });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function requestNativeNotificationPermission(): boolean {
+  const bridge = getNativeNotifyBridge();
+  if (!bridge) return false;
+  try {
+    bridge.postMessage({ type: "requestPermission" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 桌面通知：优先走 app 原生通知，浏览器中回落到 Web Notification（未授权时静默跳过） */
 export function desktopNotify(title: string, body: string, tag?: string, onOpen?: () => void) {
+  const key = tag ?? `piweb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  if (nativeDesktopNotify(title, body, key, onOpen)) return;
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
   try {
-    const n = new Notification(title, { body, tag });
+    const n = new Notification(title, { body, tag: key });
     n.onclick = () => {
       window.focus();
       n.close();
@@ -102,8 +202,9 @@ export function desktopNotify(title: string, body: string, tag?: string, onOpen?
   }
 }
 
-/** 首次发送消息时顺手请求通知权限（需用户手势） */
+/** 首次发送消息时顺手请求通知权限（需用户手势）；桌面 app 下请求系统通知授权 */
 export function ensureNotificationPermission() {
+  if (requestNativeNotificationPermission()) return;
   if (typeof Notification === "undefined" || Notification.permission !== "default") return;
   try {
     void Notification.requestPermission().catch(() => {});

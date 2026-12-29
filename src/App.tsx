@@ -523,6 +523,88 @@ export function App() {
   const activeDraft = isDraftId(activeId) ? (drafts.find((d) => d.id === activeId) ?? null) : null;
   const current = activeDraft ?? sessions.find((s) => s.id === activeId) ?? optimisticSessions.find((s) => s.id === activeId) ?? null;
   activeRef.current = current;
+
+  // ===== 会话浏览历史（侧边栏顶部后退/前进按钮） =====
+  const navHistoryRef = useRef<string[]>([]);
+  const navIndexRef = useRef(-1);
+  const navPendingTargetRef = useRef<string | null>(null);
+  const [navFlags, setNavFlags] = useState({ back: false, forward: false });
+  const navAliasesRef = useRef(sessionIdAliases);
+  navAliasesRef.current = sessionIdAliases;
+
+  function resolveNavId(id: string): string {
+    let cur = id;
+    const aliases = navAliasesRef.current;
+    for (let i = 0; i < 10 && aliases.has(cur); i += 1) cur = aliases.get(cur) ?? cur;
+    return cur;
+  }
+
+  function findNavSession(id: string): SessionSummary | null {
+    const targetId = resolveNavId(id);
+    return (
+      draftsRef.current.find((d) => d.id === targetId) ??
+      sessionsRef.current.find((s) => s.id === targetId) ??
+      null
+    );
+  }
+
+  function syncNavFlags() {
+    const hist = navHistoryRef.current;
+    const idx = navIndexRef.current;
+    const back = hist.slice(0, Math.max(idx, 0)).some((id) => Boolean(findNavSession(id)));
+    const forward = hist.slice(idx + 1).some((id) => Boolean(findNavSession(id)));
+    setNavFlags((prev) => (prev.back === back && prev.forward === forward ? prev : { back, forward }));
+  }
+
+  function navigateSessionHistory(delta: -1 | 1) {
+    const hist = navHistoryRef.current;
+    let idx = navIndexRef.current + delta;
+    while (idx >= 0 && idx < hist.length) {
+      const target = findNavSession(hist[idx]);
+      if (target) {
+        if (target.id === activeRef.current?.id) {
+          navIndexRef.current = idx;
+          syncNavFlags();
+          return;
+        }
+        navIndexRef.current = idx;
+        navPendingTargetRef.current = target.id;
+        selectSession(target);
+        syncNavFlags();
+        return;
+      }
+      idx += delta;
+    }
+    syncNavFlags();
+  }
+
+  useEffect(() => {
+    if (!activeId) {
+      navPendingTargetRef.current = null;
+      syncNavFlags();
+      return;
+    }
+    if (navPendingTargetRef.current === activeId) {
+      navPendingTargetRef.current = null;
+      syncNavFlags();
+      return;
+    }
+    navPendingTargetRef.current = null;
+    const hist = navHistoryRef.current;
+    const idx = navIndexRef.current;
+    const curEntry = idx >= 0 ? resolveNavId(hist[idx] ?? "") : "";
+    // 草稿落盘后 id 变成真实会话 id：原地替换历史项，不算一次新的导航
+    if (curEntry === activeId) {
+      hist[idx] = activeId;
+      syncNavFlags();
+      return;
+    }
+    hist.splice(idx + 1);
+    hist.push(activeId);
+    if (hist.length > 60) hist.splice(0, hist.length - 60);
+    navIndexRef.current = hist.length - 1;
+    syncNavFlags();
+  }, [activeId, sessions, drafts, sessionIdAliases]);
   const { detail, loading: detailLoading } = useSessionDetail(activeDraft ? null : (current?.id ?? null), reloadTick);
 
   // 首次打开服务：仅在未完成/未跳过引导且尚未配置任何供应商时展示向导；
@@ -3350,6 +3432,10 @@ export function App() {
             sessionIdAliases={sessionIdAliases}
             bumpSession={chatBump}
             activeId={current?.id ?? null}
+            canGoBack={navFlags.back}
+            canGoForward={navFlags.forward}
+            onGoBack={() => navigateSessionHistory(-1)}
+            onGoForward={() => navigateSessionHistory(1)}
             doneFiles={doneFiles}
             onSelect={(s) => {
               selectSession(s);

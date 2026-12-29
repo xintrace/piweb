@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createServer } from "node:http";
 import { readFile, readdir, stat, writeFile, mkdir, unlink, open, rm, utimes } from "node:fs/promises";
-import { existsSync, readFileSync, watch } from "node:fs";
+import { existsSync, readFileSync, realpathSync, watch } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve, extname, dirname, basename, isAbsolute, sep, relative } from "node:path";
 import { execFile, spawn } from "node:child_process";
@@ -13,7 +13,8 @@ import { createSkillInstaller } from "./server/skills-install.mjs";
 import { testMcpServerConfig } from "./server/mcp-test.mjs";
 import { parseKeybindingsInterrupt } from "./server/keybindings.mjs";
 import { runGit } from "./server/git.mjs";
-import { getVersions } from "./server/versions.mjs";
+import { DEFAULT_UPDATE_FEED, getVersions } from "./server/versions.mjs";
+import { createUpdater, defaultUpdateDir } from "./server/updater.mjs";
 import { markPiUnavailable, piUnavailableMessage, probePiStatus } from "./server/pi-status.mjs";
 import { listProjectFiles, rankProjectFiles } from "./server/project-files.mjs";
 import { revealPathInFileManager } from "./server/reveal.mjs";
@@ -56,6 +57,17 @@ import {
 const SIDECHAT_READONLY_EXT = fileURLToPath(new URL("./server/sidechat-readonly-ext.mjs", import.meta.url));
 const PIWEB_BRANCH_EXT = fileURLToPath(new URL("./server/piweb-branch-ext.mjs", import.meta.url));
 
+// 进程 cwd 可能已失效（例如被删除或应用目录被重新打包覆盖）：此时子进程 spawn 会因 getcwd 失败，
+// 启动时发现失效就切到用户主目录。realpathSync(".") 能探测到已删除/无父目录的 cwd。
+try {
+  realpathSync(".");
+} catch {
+  try {
+    process.chdir(homedir());
+    console.error(`[piweb] 当前工作目录已失效，已切换到 ${process.cwd()}`);
+  } catch {}
+}
+
 // 命令行入口：help/version/status/stop/open/update 在处理请求前直接退出
 const cli = parseCli(process.argv.slice(2));
 if (cli.error) {
@@ -75,6 +87,40 @@ const SESSIONS_ROOT =
   process.env.PI_STATION_SESSIONS ??
   join(homedir(), ".pi", "agent", "sessions");
 const AGENT_DIR = resolve(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"));
+// 桌面 app 模式（由 macOS/Windows 启动器注入）：支持检测更新与在线替换安装
+const DESKTOP_MODE = process.env.PIWEB_DESKTOP === "1";
+const UPDATE_FEED = process.env.PIWEB_UPDATE_FEED || DEFAULT_UPDATE_FEED;
+const DESKTOP_APP_PATH = process.env.PIWEB_APP_PATH || "";
+const DESKTOP_LAUNCHER_PID = Number(process.env.PIWEB_LAUNCHER_PID || 0);
+
+function terminateAppForUpdate() {
+  if (process.platform === "darwin") {
+    if (DESKTOP_LAUNCHER_PID > 0) {
+      try {
+        process.kill(DESKTOP_LAUNCHER_PID, "SIGTERM");
+      } catch {
+        // 启动器已退出
+      }
+    }
+    setTimeout(() => process.exit(0), 3000).unref();
+  } else if (process.platform === "win32") {
+    if (DESKTOP_LAUNCHER_PID > 0) {
+      const killer = spawn("taskkill", ["/PID", String(DESKTOP_LAUNCHER_PID), "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      killer.on("error", () => {});
+    }
+    setTimeout(() => process.exit(0), 400);
+  }
+}
+
+const updater = createUpdater({
+  appPath: DESKTOP_APP_PATH,
+  launcherPid: DESKTOP_LAUNCHER_PID,
+  workDir: defaultUpdateDir(process.platform),
+  terminateApp: terminateAppForUpdate,
+});
 const UPLOADS_DIR = join(AGENT_DIR, "pi-station-uploads");
 // 侧边聊天目录：以当前会话 fork 出的临时分支放在会话根目录之外，不进入会话列表
 const SIDE_CHATS_DIR = join(AGENT_DIR, "pi-station-side-chats");
@@ -1085,8 +1131,44 @@ const server = createServer(async (req, res) => {
   if (path === "/api/versions" && req.method === "GET") {
     const payload = await getVersions(import.meta.dirname, AGENT_DIR, {
       force: url.searchParams.get("force") === "1",
+      desktop: DESKTOP_MODE,
+      feedUrl: UPDATE_FEED,
+      platform: process.platform,
+      arch: process.arch,
     });
     return json(res, 200, payload);
+  }
+
+  // 桌面 app 在线更新：状态轮询 / 开始下载 / 应用并重启
+  if (path === "/api/update/status" && req.method === "GET") {
+    if (!DESKTOP_MODE) return json(res, 404, { error: "unknown api route" });
+    return json(res, 200, { ok: true, ...updater.status() });
+  }
+  if (path === "/api/update/install" && req.method === "POST") {
+    if (!isLocalDesktopUpdateRequest(req)) return json(res, 403, { error: "仅本机桌面 app 可以执行更新" });
+    try {
+      const payload = await getVersions(import.meta.dirname, AGENT_DIR, {
+        force: true,
+        desktop: true,
+        feedUrl: UPDATE_FEED,
+        platform: process.platform,
+        arch: process.arch,
+      });
+      const station = payload.station;
+      if (!station.updateAvailable) return json(res, 409, { error: "当前已是最新版本", ...updater.status() });
+      if (!station.asset) return json(res, 400, { error: "当前平台没有可用的更新包", ...updater.status() });
+      return json(res, 202, { ok: true, ...updater.install(station.asset, station.latest) });
+    } catch (e) {
+      return json(res, 500, { error: String(e?.message ?? e) });
+    }
+  }
+  if (path === "/api/update/restart" && req.method === "POST") {
+    if (!isLocalDesktopUpdateRequest(req)) return json(res, 403, { error: "仅本机桌面 app 可以执行更新" });
+    try {
+      return json(res, 200, { ok: true, ...updater.applyAndRestart() });
+    } catch (e) {
+      return json(res, 409, { error: String(e?.message ?? e) });
+    }
   }
 
   // 未匹配的 /api/ 请求返回 JSON 404，避免回退到 index.html 让前端误判为成功
@@ -2698,6 +2780,17 @@ async function handleInvitePath(req, res, path) {
     return res.end("暂时无法完成分享链接准入，请稍后重试。");
   }
   return json(res, 403, { error: "forbidden" });
+}
+
+/** 在线更新接口只允许桌面模式下本机直连请求触发（拒绝远程、中继和代理来源） */
+function isLocalDesktopUpdateRequest(req) {
+  if (!DESKTOP_MODE) return false;
+  const addr = String(req.socket?.remoteAddress || "");
+  const loopback = addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+  if (!loopback) return false;
+  if (req.headers["x-forwarded-for"] || req.headers["x-forwarded-host"] || req.headers["x-forwarded-proto"]) return false;
+  if (remoteManager.relayPrincipalKind(req) !== null) return false;
+  return true;
 }
 
 async function handleRequest(req, res, url, path) {

@@ -6,9 +6,12 @@ import type { SessionSummary } from "../types";
 import { searchSessions, type SessionSearchResult } from "../api";
 import {
   ArchiveIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
@@ -49,6 +52,11 @@ interface SidebarProps {
   /** 每次对话发送时更新（seq 递增），触发当前会话移到未归档列表最前 */
   bumpSession?: { id: string; seq: number } | null;
   activeId: string | null;
+  /** 会话浏览历史：是否可后退/前进 */
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  onGoBack?: () => void;
+  onGoForward?: () => void;
   onSelect: (session: SessionSummary) => void;
   onNew: () => void;
   onNewIn: (cwd: string) => void;
@@ -169,6 +177,10 @@ export function Sidebar({
   sessionIdAliases,
   bumpSession,
   activeId,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
   onSelect,
   onNew,
   onNewIn,
@@ -399,13 +411,8 @@ export function Sidebar({
     ).map((key) => [key, byKey.get(key)!] as [string, SessionSummary[]]);
   })();
 
-  function onDropProject(targetCwd: string, pos: "before" | "after") {
-    const source = dragCwdRef.current ?? dragCwd;
-    dragCwdRef.current = null;
-    setDropTarget(null);
-    setDragCwd(null);
-    if (!source || source === targetCwd) return;
-    // 基于未过滤的全部分组顺序重排，避免筛选时拖动弄乱隐藏项
+  function orderedProjectKeysFor(key?: string): string[] {
+    // 基于未过滤的全部分组顺序重排，避免筛选时拖动/移动弄乱隐藏项
     const allKeys: string[] = [];
     for (const s of activeSessions) {
       const k = s.cwd ?? s.file;
@@ -414,7 +421,40 @@ export function Sidebar({
     if (defaultProjectCwd && !removedSet.has(defaultProjectCwd) && !allKeys.includes(defaultProjectCwd)) {
       allKeys.push(defaultProjectCwd);
     }
-    const orderedKeys = sortProjectKeys(allKeys, projectOrder, pinnedProjects);
+    if (key && !allKeys.includes(key)) allKeys.push(key);
+    return sortProjectKeys(allKeys, projectOrder, pinnedProjects);
+  }
+
+  function persistProjectOrder(orderedKeys: string[]) {
+    setProjectOrder(orderedKeys);
+    try { localStorage.setItem(ORDER_KEY, JSON.stringify(orderedKeys)); } catch { /* 本地存储不可用时忽略 */ }
+  }
+
+  /** 移动菜单：上移/下移一个项目；不跨置顶组边界（置顶切换单独通过「置顶项目」完成） */
+  function canMoveProject(key: string, delta: -1 | 1): boolean {
+    const keys = orderedProjectKeysFor(key);
+    const from = keys.indexOf(key);
+    const to = from + delta;
+    if (from === -1 || to < 0 || to >= keys.length) return false;
+    return pinnedSet.has(key) === pinnedSet.has(keys[to]);
+  }
+
+  function moveProject(key: string, delta: -1 | 1) {
+    if (!canMoveProject(key, delta)) return;
+    const keys = orderedProjectKeysFor(key);
+    const from = keys.indexOf(key);
+    const to = from + delta;
+    [keys[from], keys[to]] = [keys[to]!, keys[from]!];
+    persistProjectOrder(keys);
+  }
+
+  function onDropProject(targetCwd: string, pos: "before" | "after") {
+    const source = dragCwdRef.current ?? dragCwd;
+    dragCwdRef.current = null;
+    setDropTarget(null);
+    setDragCwd(null);
+    if (!source || source === targetCwd) return;
+    const orderedKeys = orderedProjectKeysFor(source);
     const from = orderedKeys.indexOf(source);
     if (from === -1) return;
     orderedKeys.splice(from, 1);
@@ -422,8 +462,7 @@ export function Sidebar({
     if (to === -1) to = orderedKeys.length;
     if (pos === "after") to += 1;
     orderedKeys.splice(to, 0, source);
-    setProjectOrder(orderedKeys);
-    try { localStorage.setItem(ORDER_KEY, JSON.stringify(orderedKeys)); } catch { /* 本地存储不可用时忽略 */ }
+    persistProjectOrder(orderedKeys);
   }
 
   const [searchResults, setSearchResults] = useState<SessionSearchResult[]>([]);
@@ -760,6 +799,28 @@ export function Sidebar({
 
   return (
     <aside className="sidebar" aria-label={tr("会话列表")}>
+      <div className="sb-history" role="group" aria-label={tr("会话历史导航")}>
+        <button
+          type="button"
+          className="icon-btn sb-history-btn"
+          disabled={!canGoBack}
+          onClick={onGoBack}
+          aria-label={tr("后退")}
+          title={tr("后退")}
+        >
+          <ChevronLeftIcon size={16} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn sb-history-btn"
+          disabled={!canGoForward}
+          onClick={onGoForward}
+          aria-label={tr("前进")}
+          title={tr("前进")}
+        >
+          <ChevronRightIcon size={16} />
+        </button>
+      </div>
       <div className="sb-top-row">
         <button type="button" className="new-btn" onClick={onNew}>
           <span className="plus"><NewChatIcon /></span>
@@ -1235,7 +1296,7 @@ export function Sidebar({
             role="menu"
             style={{
               left: Math.max(8, Math.min(projectMenu.x - 160, window.innerWidth - 168)),
-              top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 470)),
+              top: Math.max(8, Math.min(projectMenu.y, Math.max(8, window.innerHeight - 470))),
             }}
             onMouseDown={(e) => e.stopPropagation()}
           >
@@ -1250,6 +1311,32 @@ export function Sidebar({
             >
               {pinnedSet.has(cwd) ? <PinOffIcon size={14} /> : <PinIcon size={14} />}
               {pinnedSet.has(cwd) ? tr("取消置顶") : tr("置顶项目")}
+            </button>
+            <button
+              type="button"
+              className="ctx-menu-item"
+              role="menuitem"
+              disabled={!canMoveProject(cwd, -1)}
+              onClick={() => {
+                closeProjectMenu();
+                moveProject(cwd, -1);
+              }}
+            >
+              <ArrowUpIcon size={14} />
+              {tr("上移")}
+            </button>
+            <button
+              type="button"
+              className="ctx-menu-item"
+              role="menuitem"
+              disabled={!canMoveProject(cwd, 1)}
+              onClick={() => {
+                closeProjectMenu();
+                moveProject(cwd, 1);
+              }}
+            >
+              <ArrowDownIcon size={14} />
+              {tr("下移")}
             </button>
             <div className="ctx-menu-sep" />
             <button

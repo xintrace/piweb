@@ -46,10 +46,13 @@ CI 由 `.github/workflows/release.yml` 在 `macos-15` 上执行同样的脚本�
 - **File → Restart Server** — 重启后台服务并重新加载页面
 - **File → Exit** — 结束服务并退出
 - **View → Reload / Zoom** — 刷新页面、缩放（Ctrl+R、Ctrl+、Ctrl-、Ctrl+0）
+- **Help → Check for Updates…** — 检查并在线更新到最新版本（也可点击输入框底部的「可升级至 vX」）
 - **Help → Show Server Log** — 打开 `%LOCALAPPDATA%\PiWeb\server.log`
 - **Help → About Pi Web**
 
 ## 文件与环境变量
+
+启动器会向 server 注入 `PIWEB_DESKTOP=1`、`PIWEB_APP_PATH`、`PIWEB_LAUNCHER_PID`。server 从 GitHub Release 的 `latest.json`（可用 `PIWEB_UPDATE_FEED` 覆盖地址）读取最新版本与当前平台安装包，下载后校验 SHA-256 并验证版本号；点「重启并更新」后会运行独立 PowerShell 脚本，等旧进程退出后替换程序目录并启动新 `PiWeb.exe`（失败自动回滚）。更新日志：`%LOCALAPPDATA%\PiWeb\updates\update.log`。
 
 | 路径 | 内容 |
 | --- | --- |

@@ -13,6 +13,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CloseIcon,
   CopyIcon,
   DiffIcon,
   FileIcon,
@@ -23,6 +24,7 @@ import {
   PencilIcon,
   SearchIcon,
   TerminalIcon,
+  MoreIcon,
   WrenchIcon,
 } from "./Icons";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -35,6 +37,7 @@ import { replaceSessionRefsWithTokens, splitSessionRefs } from "../sessionRefs";
 import { buildRoundProcess, isRoundProcessCollapsed, loadRoundFold, saveRoundFold, type RoundProcessSummary } from "../roundProcess";
 import { collectRoundStats, type RoundStats as RoundStatsData } from "../roundStats";
 import { earlierWindowStart } from "../messageWindow";
+import { isCoarsePointer } from "../appHelpers";
 
 const FILE_REF_RE = /<file name="([^"]*)">\n?([\s\S]*?)\n?<\/file>\s*/g;
 const INITIAL_WINDOW = 80;
@@ -690,7 +693,7 @@ function revealCwdForPath(cwd: string | null | undefined, path: string): string 
 /** 本轮修改文件卡片：文件级 +N −M 汇总，支持单文件或整轮展开本轮 diff */
 function EditedFilesSection({ files, onOpenFile, cwd }: { files: RoundFileChange[]; onOpenFile?: (path: string) => void; cwd?: string | null }) {
   const tr = useT();
-  const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
+  const { openRevealMenu, openRevealMenuAt, menuElement: revealMenu } = useRevealInFinderMenu();
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
   const totalAdd = files.reduce((acc, f) => acc + f.added, 0);
   const totalDel = files.reduce((acc, f) => acc + f.removed, 0);
@@ -749,6 +752,18 @@ function EditedFilesSection({ files, onOpenFile, cwd }: { files: RoundFileChange
                     <span className="edited-file-name">{name}</span>
                   </span>
                   <span className="edited-file-diff"><span className="add">+{f.added}</span> <span className="del">−{f.removed}</span></span>
+                </button>
+                <button
+                  type="button"
+                  className="edited-file-more"
+                  aria-label={tr("文件操作")}
+                  title={tr("文件操作")}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    openRevealMenuAt(Math.max(8, r.right - 176), r.bottom + 4, revealCwdForPath(cwd, f.path), f.path);
+                  }}
+                >
+                  <MoreIcon size={13} />
                 </button>
               </div>
               {isOpen && (
@@ -1445,8 +1460,20 @@ export function ChatThread({
       };
     });
   }, [renderedRailItems, railTops, railHeight, activeOutlineId]);
-  const railExpanded = !railLocked && (railHover || railFocus);
+  const coarsePointer = isCoarsePointer();
+  // 触屏没有悬停：改为点击导航线节点/书签按钮切换大纲菜单，避免无法展开
+  const [railTapOpen, setRailTapOpen] = useState(false);
+  // 触屏上点按会同时触发 mouseenter/focus，不能再用 hover/focus 控制展开，否则菜单关不掉
+  const railExpanded = !coarsePointer && !railLocked && (railHover || railFocus);
+  const isRailExpanded = railExpanded || (coarsePointer && railTapOpen);
   const toggleRailLock = () => {
+    if (coarsePointer) {
+      cancelRailClose();
+      setRailHover(false);
+      setRailFocus(false);
+      setRailTapOpen((v) => !v);
+      return;
+    }
     const next = !railLocked;
     setRailLocked(next);
     saveRailLocked(next);
@@ -1493,6 +1520,7 @@ export function ChatThread({
     setHoverRailKey(null);
     setRailHover(false);
     setRailFocus(false);
+    setRailTapOpen(false);
   }, [sessionId]);
 
   // 切换会话时回到新会话底部（此前切换会卸载重挂 ChatThread，缓存后需要显式重置）
@@ -1585,23 +1613,36 @@ export function ChatThread({
 
   // 导航线列表展开时按 Esc 收起
   useEffect(() => {
-    if (!railExpanded) return;
+    if (!isRailExpanded) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       const active = document.activeElement as HTMLElement | null;
       cancelRailClose();
       setRailHover(false);
       setRailFocus(false);
+      setRailTapOpen(false);
       setHoverRailKey(null);
       if (active && active.closest(".msg-rail")) active.blur();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [railExpanded]);
+  }, [isRailExpanded]);
+
+  // 触屏：点击导航线以外区域时收起大纲菜单
+  useEffect(() => {
+    if (!coarsePointer || !railTapOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const rail = railRef.current;
+      if (rail && e.target instanceof Node && rail.contains(e.target)) return;
+      setRailTapOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [coarsePointer, railTapOpen]);
 
   // 列表展开时把当前阅读位置（或悬停节点）对应的条目滚动到可见区域
   useEffect(() => {
-    if (!railExpanded) return;
+    if (!isRailExpanded) return;
     const list = railListRef.current;
     if (!list) return;
     const targetId = hoverRailKey
@@ -1613,7 +1654,7 @@ export function ChatThread({
       el.scrollIntoView({ block: "nearest" });
       break;
     }
-  }, [railExpanded, hoverRailKey, activeOutlineId, railItems]);
+  }, [isRailExpanded, hoverRailKey, activeOutlineId, railItems]);
 
   const isNearBottom = (el: HTMLDivElement) =>
     el.scrollHeight - el.scrollTop - el.clientHeight < 48;
@@ -1950,15 +1991,15 @@ export function ChatThread({
         {hasRail && (
           <nav
             ref={railRef}
-            className={`msg-rail${railExpanded ? " open" : ""}`}
+            className={`msg-rail${isRailExpanded ? " open" : ""}`}
             aria-label={tr("会话时间线")}
-            onMouseEnter={openRailHover}
-            onMouseLeave={closeRailHoverSoon}
-            onFocus={() => {
+            onMouseEnter={coarsePointer ? undefined : openRailHover}
+            onMouseLeave={coarsePointer ? undefined : closeRailHoverSoon}
+            onFocus={coarsePointer ? undefined : () => {
               cancelRailClose();
               setRailFocus(true);
             }}
-            onBlur={(e) => {
+            onBlur={coarsePointer ? undefined : (e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setRailFocus(false);
             }}
           >
@@ -1979,25 +2020,48 @@ export function ChatThread({
                   aria-current={cluster.active ? "true" : undefined}
                   onMouseEnter={() => setHoverRailKey(cluster.key)}
                   onFocus={() => setHoverRailKey(cluster.key)}
-                  onClick={() => setScrollTarget(id)}
+                  onClick={() => {
+                    if (coarsePointer) {
+                      if (!isRailExpanded) {
+                        setHoverRailKey(cluster.key);
+                        setRailTapOpen(true);
+                        return;
+                      }
+                      setScrollTarget(id);
+                      setRailTapOpen(false);
+                      return;
+                    }
+                    setScrollTarget(id);
+                  }}
                 />
               );
             })}
             <button
               type="button"
-              className={`rail-lock${railLocked ? " on" : ""}`}
-              aria-label={railLocked ? tr("解锁会话导航") : tr("锁定会话导航")}
-              aria-pressed={railLocked}
-              title={railLocked ? tr("解锁会话导航") : tr("锁定会话导航")}
+              className={`rail-lock${railLocked || (coarsePointer && railTapOpen) ? " on" : ""}`}
+              aria-label={coarsePointer ? tr("会话导航") : railLocked ? tr("解锁会话导航") : tr("锁定会话导航")}
+              aria-pressed={coarsePointer ? railTapOpen : railLocked}
+              title={coarsePointer ? tr("会话导航") : railLocked ? tr("解锁会话导航") : tr("锁定会话导航")}
               onClick={toggleRailLock}
             >
-              {railLocked ? <LockIcon size={14} /> : <LockOpenIcon size={14} />}
+              {coarsePointer ? <BookmarkIcon size={13} /> : railLocked ? <LockIcon size={14} /> : <LockOpenIcon size={14} />}
             </button>
-            {railExpanded && (
-              <div className="rail-menu" role="dialog" aria-label={tr("会话导航")} onMouseEnter={openRailHover}>
+            {isRailExpanded && (
+              <div className="rail-menu" role="dialog" aria-label={tr("会话导航")} onMouseEnter={coarsePointer ? undefined : openRailHover}>
                 <div className="rail-menu-head">
                   <span className="rail-menu-title">{tr("会话导航")}</span>
                   <span className="rail-menu-count">{railItems.length}</span>
+                  {coarsePointer && (
+                    <button
+                      type="button"
+                      className="rail-menu-close"
+                      aria-label={tr("关闭会话大纲")}
+                      title={tr("关闭会话大纲")}
+                      onClick={() => setRailTapOpen(false)}
+                    >
+                      <CloseIcon size={14} />
+                    </button>
+                  )}
                 </div>
                 {windowStart > 0 && (
                   <div className="rail-menu-earlier-row">
@@ -2038,6 +2102,7 @@ export function ChatThread({
                         data-rail-entry={id}
                         onClick={(e) => {
                           setScrollTarget(id);
+                          if (coarsePointer) setRailTapOpen(false);
                           if (e.detail > 0) e.currentTarget.blur();
                         }}
                       >

@@ -8,10 +8,17 @@ const execFileAsync = promisify(execFile);
 const PI_PKG = "@earendil-works/pi-coding-agent";
 const STATION_PKG = "@xintrace/piweb";
 const LATEST_TTL_OK = 10 * 60 * 1000;
+/** 桌面 app 的更新清单（latest.json）默认地址；可由 PIWEB_UPDATE_FEED 覆盖 */
+export const DEFAULT_UPDATE_FEED = "https://github.com/xintrace/piweb/releases/latest/download/latest.json";
+export const RELEASE_PAGE_URL = "https://github.com/xintrace/piweb/releases/latest";
 
 // 只缓存远端 npm 查询结果；本地已安装版本每次实时读取，避免升级后仍显示旧版本
 let latestCache = null;
 let inflight = null;
+// 桌面 app 的更新清单缓存：按 feed 地址隔离，失败不覆盖上次成功结果
+const feedCache = new Map();
+const feedInflight = new Map();
+const feedLastAttempt = new Map();
 
 function parseVersion(v) {
   const m = String(v ?? "").trim().replace(/^v/i, "").match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/);
@@ -121,6 +128,84 @@ function buildEntry(current, latest) {
   };
 }
 
+/** 校验并归一化 release 的 latest.json；非法内容返回 null */
+export function normalizeUpdateManifest(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const version = typeof raw.version === "string" ? raw.version.trim().replace(/^v/i, "") : "";
+  if (!version) return null;
+  const notes = typeof raw.notes === "string" ? raw.notes.trim() : "";
+  const assets = {};
+  const rawAssets = raw.assets && typeof raw.assets === "object" ? raw.assets : {};
+  for (const [key, value] of Object.entries(rawAssets)) {
+    if (!value || typeof value !== "object") continue;
+    const url = typeof value.url === "string" ? value.url.trim() : "";
+    if (!/^https?:\/\//i.test(url)) continue;
+    const sha256 = typeof value.sha256 === "string" ? value.sha256.trim().toLowerCase() : "";
+    if (!/^[a-f0-9]{64}$/.test(sha256)) continue;
+    const size = Number(value.size);
+    assets[key] = {
+      url,
+      sha256,
+      ...(Number.isFinite(size) && size > 0 ? { size: Math.floor(size) } : {}),
+    };
+  }
+  return { version, notes, assets };
+}
+
+/** 从清单中选出当前平台/架构的安装包 */
+export function selectUpdateAsset(manifest, platform, arch) {
+  if (!manifest?.assets) return null;
+  const key = `${platform}-${arch}`;
+  const asset = manifest.assets[key];
+  if (!asset) return null;
+  return { ...asset, key };
+}
+
+async function fetchUpdateManifest(feedUrl, retries = 1) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(feedUrl, {
+        signal: AbortSignal.timeout(8000),
+        headers: { accept: "application/json", "cache-control": "no-cache" },
+      });
+      if (res.ok) {
+        const manifest = normalizeUpdateManifest(await res.json());
+        if (manifest) return manifest;
+      }
+    } catch {
+      // 网络抖动时进入重试
+    }
+    if (attempt < retries) await new Promise((r) => setTimeout(r, 300));
+  }
+  return null;
+}
+
+function refreshFeed(feedUrl) {
+  if (feedInflight.has(feedUrl)) return feedInflight.get(feedUrl);
+  feedLastAttempt.set(feedUrl, Date.now());
+  const pending = (async () => {
+    const manifest = await fetchUpdateManifest(feedUrl);
+    if (manifest) {
+      feedCache.set(feedUrl, { at: Date.now(), ...manifest });
+    }
+    return feedCache.get(feedUrl) ?? null;
+  })().finally(() => {
+    feedInflight.delete(feedUrl);
+  });
+  feedInflight.set(feedUrl, pending);
+  return pending;
+}
+
+async function getDesktopLatest(feedUrl, force) {
+  const cached = feedCache.get(feedUrl);
+  const stale = !cached || cached.at === 0 || Date.now() - cached.at >= LATEST_TTL_OK;
+  if (force) return await refreshFeed(feedUrl);
+  if (stale && Date.now() - (feedLastAttempt.get(feedUrl) ?? 0) > 15_000) {
+    void refreshFeed(feedUrl).catch(() => {});
+  }
+  return cached ?? null;
+}
+
 /**
  * 立即返回本地当前版本与已知最新版本，不阻塞等待 npm 网络请求。
  * 缓存缺失或过期时在后台异步刷新（15 秒节流）；仅显式 force 时同步等待刷新完成。
@@ -139,8 +224,27 @@ export async function getVersions(rootDir, agentDir, options = {}) {
     readStationVersion(rootDir),
     readPiVersion(agentDir),
   ]);
+
+  let stationEntry;
+  if (options.desktop) {
+    const feedUrl = options.feedUrl || DEFAULT_UPDATE_FEED;
+    const manifest = await getDesktopLatest(feedUrl, force);
+    const entry = buildEntry(stationCurrent, manifest?.version ?? null);
+    const platform = options.platform || process.platform;
+    const arch = options.arch || process.arch;
+    stationEntry = { ...entry, mode: "desktop" };
+    if (manifest) {
+      const asset = selectUpdateAsset(manifest, platform, arch);
+      if (entry.updateAvailable && asset) stationEntry.asset = asset;
+      if (entry.updateAvailable && manifest.notes) stationEntry.notes = manifest.notes;
+      if (entry.updateAvailable) stationEntry.releaseUrl = RELEASE_PAGE_URL;
+    }
+  } else {
+    stationEntry = buildEntry(stationCurrent, latestCache?.station ?? null);
+  }
+
   return {
-    station: buildEntry(stationCurrent, latestCache?.station ?? null),
+    station: stationEntry,
     pi: buildEntry(piCurrent, latestCache?.pi ?? null),
     checkedAt: Date.now(),
   };

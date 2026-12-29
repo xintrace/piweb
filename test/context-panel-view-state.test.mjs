@@ -152,3 +152,27 @@ test("closeFileTab 关闭当前标签页后优先激活右侧，其次左侧", (
   assert.equal(noop.tabs, state.tabs);
   assert.equal(noop.activeKey, activeC);
 });
+
+test("openFileTab 指定 mode 时更新模式并递增 modeTick，后续普通打开回到默认模式", () => {
+  const opened = openFileTab([], tab("README.md", { mode: "diff" }));
+  assert.equal(opened.tabs[0].mode, "diff");
+
+  // 再次以 diff 模式打开已存在标签：modeTick 递增，驱动已挂载查看器切到 diff
+  const again = openFileTab(opened.tabs, tab("README.md", { mode: "diff" }));
+  assert.equal(again.tabs.length, 1);
+  assert.equal(again.tabs[0].mode, "diff");
+  const tick1 = again.tabs[0].modeTick;
+  assert.ok(tick1 > 0);
+
+  const third = openFileTab(again.tabs, tab("README.md", { mode: "diff" }));
+  assert.equal(third.tabs[0].modeTick, tick1 + 1);
+
+  // 普通打开（不指定 mode）清掉之前的 diff 模式并递增 tick，让查看器回默认视图
+  const plain = openFileTab(third.tabs, tab("README.md"));
+  assert.equal(plain.tabs[0].mode, null);
+  assert.equal(plain.tabs[0].modeTick, tick1 + 2);
+
+  // 之后普通打开不再无意义地递增 tick
+  const plainAgain = openFileTab(plain.tabs, tab("README.md"));
+  assert.equal(plainAgain.tabs[0].modeTick, tick1 + 2);
+});

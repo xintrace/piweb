@@ -8,6 +8,7 @@
 // - WebView2 Runtime 缺失时退回默认浏览器打开
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -17,6 +18,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -115,6 +117,10 @@ internal static class Program
             // 用户 PATH 在前（让 pi 和项目命令使用自己的 node），内嵌 node 放最后兜底
             var path = Environment.GetEnvironmentVariable("PATH") ?? "";
             psi.EnvironmentVariables["PATH"] = path + ";" + nodeDir;
+            // 桌面 app 模式：server 据此启用在线更新，并知道替换目标与外壳进程
+            psi.EnvironmentVariables["PIWEB_DESKTOP"] = "1";
+            psi.EnvironmentVariables["PIWEB_APP_PATH"] = AppContext.BaseDirectory.TrimEnd('\\', '/');
+            psi.EnvironmentVariables["PIWEB_LAUNCHER_PID"] = Process.GetCurrentProcess().Id.ToString();
 
             AppendLog($"=== {DateTime.Now:yyyy-MM-dd HH:mm:ss} piweb port {port} node {node} ===");
             var process = new Process { StartInfo = psi };
@@ -195,7 +201,7 @@ internal static class Program
         }
     }
 
-    private static void AppendLog(string line)
+    internal static void AppendLog(string line)
     {
         lock (LogLock)
         {
@@ -251,6 +257,8 @@ internal sealed class MainForm : Form
     private readonly string dataDir;
     private readonly string serverUrl;
     private bool webViewReady;
+    private NotifyIcon? notifyIcon;
+    private string lastNotifyTag = "";
 
     public MainForm(int port, string dataDir)
     {
@@ -303,11 +311,28 @@ internal sealed class MainForm : Form
         menu.Items.Add(view);
 
         var help = new ToolStripMenuItem("&Help");
+        help.DropDownItems.Add("Check for &Updates…", null, (_, _) => CheckForUpdates());
         help.DropDownItems.Add("Show Server &Log", null, (_, _) => Program.OpenUrl(Program.LogPath));
         help.DropDownItems.Add("&About Pi Web", null, (_, _) => MessageBox.Show(this, "Pi Web\nLocal web client for the pi coding agent.\nhttps://github.com/xintrace/piweb", "Pi Web", MessageBoxButtons.OK, MessageBoxIcon.Information));
         menu.Items.Add(help);
 
         MainMenuStrip = menu;
+    }
+
+    private async void CheckForUpdates()
+    {
+        // 页面里的 VersionStatus 监听该事件：强制刷新版本信息并打开更新面板
+        try
+        {
+            if (webView.CoreWebView2 != null)
+            {
+                await webView.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new Event('piweb-check-updates'))");
+            }
+        }
+        catch
+        {
+            // 页面尚未就绪时忽略
+        }
     }
 
     private async Task InitializeWebViewAsync()
@@ -342,11 +367,14 @@ internal sealed class MainForm : Form
             };
             core.PermissionRequested += (_, e) =>
             {
-                if (e.PermissionKind == CoreWebView2PermissionKind.Microphone)
+                if (e.PermissionKind == CoreWebView2PermissionKind.Microphone ||
+                    e.PermissionKind == CoreWebView2PermissionKind.Notifications)
                 {
                     e.State = CoreWebView2PermissionState.Allow;
                 }
             };
+            // 页面通过 window.chrome.webview.postMessage 发来原生通知请求（与 macOS 版的 piwebNotify 桥对应）
+            core.WebMessageReceived += (_, e) => HandleWebMessage(e.WebMessageAsJson);
 
             webViewReady = true;
             if (!await Program.WaitForReadyAsync(port, Program.ServerProcess))
@@ -363,6 +391,89 @@ internal sealed class MainForm : Form
             MessageBox.Show(this, $"Could not initialise the built-in browser (WebView2):\n{ex.Message}\n\nPi Web will open in your default browser instead.", "Pi Web", MessageBoxButtons.OK, MessageBoxIcon.Information);
             Program.OpenUrl(serverUrl);
         }
+    }
+
+    private void HandleWebMessage(string json)
+    {
+        try
+        {
+            var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+            if (data == null) return;
+            var kind = data.TryGetValue("type", out var kindObj) ? Convert.ToString(kindObj) : null;
+            if (kind == "notify")
+            {
+                var title = data.TryGetValue("title", out var t) ? Convert.ToString(t) ?? "" : "";
+                var body = data.TryGetValue("body", out var b) ? Convert.ToString(b) ?? "" : "";
+                var tag = data.TryGetValue("tag", out var g) ? Convert.ToString(g) ?? "" : "";
+                ShowNotification(title, body, tag);
+            }
+            // requestPermission 无需处理：桌面壳默认允许通知
+        }
+        catch (Exception ex)
+        {
+            Program.AppendLog($"[notify] {ex.Message}");
+        }
+    }
+
+    private void ShowNotification(string title, string body, string tag)
+    {
+        lastNotifyTag = tag;
+        if (notifyIcon == null)
+        {
+            notifyIcon = new NotifyIcon
+            {
+                Icon = Icon ?? SystemIcons.Application,
+                Text = "Pi Web",
+                Visible = true,
+            };
+            notifyIcon.BalloonTipClicked += (_, _) => OnNotificationClicked();
+            notifyIcon.DoubleClick += (_, _) => RestoreWindow();
+        }
+        try
+        {
+            notifyIcon.ShowBalloonTip(8000, string.IsNullOrEmpty(title) ? "Pi Web" : title, body, ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            Program.AppendLog($"[notify] ShowBalloonTip failed: {ex.Message}");
+        }
+    }
+
+    private void OnNotificationClicked()
+    {
+        RestoreWindow();
+        if (!webViewReady || webView.CoreWebView2 == null || string.IsNullOrEmpty(lastNotifyTag)) return;
+        try
+        {
+            var payload = new JavaScriptSerializer().Serialize(new Dictionary<string, object>
+            {
+                ["type"] = "piweb-notify-click",
+                ["tag"] = lastNotifyTag,
+            });
+            webView.CoreWebView2.PostWebMessageAsJson(payload);
+        }
+        catch (Exception ex)
+        {
+            Program.AppendLog($"[notify] click dispatch failed: {ex.Message}");
+        }
+    }
+
+    private void RestoreWindow()
+    {
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Show();
+        Activate();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        if (notifyIcon != null)
+        {
+            notifyIcon.Visible = false;
+            notifyIcon.Dispose();
+            notifyIcon = null;
+        }
+        base.OnFormClosed(e);
     }
 
     private bool IsLocalUrl(string raw)

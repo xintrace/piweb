@@ -1,0 +1,49 @@
+/**
+ * macOS 桌面壳（隐藏系统标题栏）下补回窗口拖拽能力。
+ *
+ * 原生壳在 documentStart 给 <html> 加上 `piweb-macos-shell`，
+ * 并注册 message handler `piwebWindowDrag` 调用 NSWindow.performDrag(with:)。
+ * 只有在标题栏/侧栏顶部的空白区域按下时才触发拖拽，避免影响标签、按钮等交互。
+ */
+
+type WindowDragBridge = {
+  postMessage: (message: unknown) => void;
+};
+
+const INTERACTIVE_SELECTOR = [
+  "button",
+  "a",
+  "input",
+  "textarea",
+  "select",
+  "label",
+  "[role='tab']",
+  "[contenteditable='true']",
+  ".main-tab",
+  ".session",
+  ".window-actions",
+  ".sb-top-row",
+].join(",");
+
+/** 顶部空白区域的高度（与 CSS 中侧栏顶部给交通灯预留的 38px 对齐） */
+const DRAG_BAND_HEIGHT = 36;
+
+export function installMacShellWindowDrag(): void {
+  if (!document.documentElement.classList.contains("piweb-macos-shell")) return;
+  // SAFETY: WKWebView 只在 window.webkit.messageHandlers 上暴露原生桥接，DOM 类型里没有该字段
+  const w = window as Window & {
+    webkit?: { messageHandlers?: { piwebWindowDrag?: WindowDragBridge } };
+  };
+  const bridge = w.webkit?.messageHandlers?.piwebWindowDrag;
+  if (!bridge) return;
+
+  document.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || e.defaultPrevented) return;
+    if (e.clientY > DRAG_BAND_HEIGHT) return;
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest(INTERACTIVE_SELECTOR)) return;
+    e.preventDefault();
+    bridge.postMessage(null);
+  });
+}

@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -66,6 +66,43 @@ async function readSseUntil(res, predicate, timeoutMs = 3000) {
   }
   return buffer;
 }
+
+test("server 进程 cwd 失效时仍可探测 pi", async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), "piweb-pi-cwd-"));
+  const gone = join(temp, "gone");
+  await mkdir(gone, { recursive: true });
+  const piBin = join(temp, "stub-pi");
+  await writeFile(piBin, "#!/bin/sh\necho 1.2.3\n", { mode: 0o755 });
+  await chmod(piBin, 0o755);
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const probeUrl = pathToFileURL(join(ROOT, "server/pi-status.mjs")).href;
+  const script = [
+    `import { rm } from "node:fs/promises";`,
+    `import { probePiStatus } from ${JSON.stringify(probeUrl)};`,
+    `await rm(${JSON.stringify(gone)}, { recursive: true, force: true });`,
+    `const status = await probePiStatus(${JSON.stringify(piBin)}, { force: true });`,
+    `process.stdout.write(JSON.stringify(status));`,
+  ].join("\n");
+  const stdout = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: gone,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve(out);
+      else reject(new Error(`子进程退出码 ${code}: ${err}`));
+    });
+  });
+  const status = JSON.parse(stdout);
+  assert.equal(status.available, true);
+  assert.equal(status.version, "1.2.3");
+  assert.equal(status.error, null);
+});
 
 test("未安装 pi：状态检测与新建会话/发送消息快速失败", async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "piweb-no-pi-"));

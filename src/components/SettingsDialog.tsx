@@ -60,6 +60,7 @@ import {
   type ThemePreference,
 } from "../stationPrefs";
 import { playDoneSound } from "../doneNotify";
+import { VersionStatus } from "./VersionStatus";
 
 /** 非组件函数里使用的翻译（语言切换时组件会重渲染，渲染期调用可拿到最新语言） */
 function g(zh: string, vars?: Record<string, string | number | null | undefined>): string {
@@ -578,6 +579,8 @@ export function SettingsDialog({
   } | null>(null);
 
   const [stationMsg, setStationMsg] = useState<string | null>(null);
+  /** 设置页「版本与更新」的检查信号：递增后让 VersionStatus 强制刷新并展开面板 */
+  const [versionCheckTick, setVersionCheckTick] = useState(0);
   const [trustingProject, setTrustingProject] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState<Record<string, boolean>>({});
 
@@ -1617,6 +1620,21 @@ export function SettingsDialog({
         <div className="set-group set-group-first">
           {renderGroupHead("sec-station", "界面", stationOpen)}
           {stationOpen && renderStationFields()}
+        </div>
+        <div className="set-group">
+          {renderGroupHead("sec-version", "版本与更新", advancedOpen["sec-version"] ?? true)}
+          {(advancedOpen["sec-version"] ?? true) && (
+            <div className="set-version-block">
+              <VersionStatus checkSignal={versionCheckTick} listenShellCheck={false} />
+              <button
+                type="button"
+                className="set-mini-btn"
+                onClick={() => setVersionCheckTick((v) => v + 1)}
+              >
+                {tr("检查更新")}
+              </button>
+            </div>
+          )}
         </div>
         {loading && !data ? (
           <div className="set-empty">{tr("加载中…")}</div>

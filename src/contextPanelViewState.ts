@@ -5,12 +5,19 @@ export interface PanelLocate {
   tick: number;
 }
 
+/** 文件查看器的显示模式 */
+export type PanelViewerMode = "content" | "preview" | "diff";
+
 /** 右侧文件面板中打开的一个文件标签页 */
 export interface PanelFileTab {
   path: string;
   /** FileViewer 的读取基准目录；null 表示跟随当前会话 cwd（打开 cwd 外的绝对路径文件时为 "/"） */
   viewerCwd: string | null;
   locate: PanelLocate | null;
+  /** 当前查看模式；null/缺省表示按文件类型决定默认模式 */
+  mode?: PanelViewerMode | null;
+  /** 外部模式请求的递增标记：变化时让已挂载的查看器切到 mode */
+  modeTick?: number;
 }
 
 /** 标签页身份：同一路径在不同读取基准下视为不同标签页 */
@@ -31,8 +38,17 @@ export function openFileTab(
   if (idx < 0) {
     return { tabs: [...tabs, next], activeKey: key };
   }
+  const prev = tabs[idx];
+  const nextMode = next.mode ?? null;
+  const modeChanged = nextMode !== (prev.mode ?? null);
   const updated = tabs.slice();
-  updated[idx] = { ...tabs[idx], locate: next.locate };
+  updated[idx] = {
+    ...prev,
+    locate: next.locate,
+    mode: nextMode,
+    // 显式指定模式（如从 Diff 页签点击）时递增 tick，让已挂载的查看器切到目标模式
+    ...(nextMode || modeChanged ? { modeTick: (prev.modeTick ?? 0) + 1 } : {}),
+  };
   return { tabs: updated, activeKey: key };
 }
 
@@ -90,6 +106,7 @@ export class PanelViewStateStore {
     this.byKey.set(this.keyOf(sessionKey, cwd), {
       ...snapshot,
       cwd,
+      // 复制标签页时保持原有字段形状（仅深拷贝 locate），避免给未设置模式的标签页补出空字段
       tabs: snapshot.tabs.map((t) => ({ ...t, locate: t.locate ? { ...t.locate } : null })),
     });
   }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
-import { fsList, gitDiff, gitStatus, type FsEntry, type GitStatus } from "../api";
+import { fsList, gitStatus, type FsEntry, type GitStatus } from "../api";
 import { ContextStructurePane } from "./ContextStructurePane";
 import type { RawEntry, UsageTotals } from "../types";
 
@@ -12,6 +12,7 @@ import {
   DiffIcon,
   FolderIcon,
   LayersIcon,
+  MoreIcon,
   PanelRightIcon,
   PlusIcon,
   RefreshIcon,
@@ -27,9 +28,9 @@ import {
   PanelViewStateStore,
   type PanelFileTab,
   type PanelLocate,
+  type PanelViewerMode,
 } from "../contextPanelViewState";
 import { FileTypeIcon } from "./FileTypeIcon";
-import { SelectionQuoteButton, useDomSelectionQuote } from "./SelectionQuote";
 import { useRevealInFinderMenu } from "./RevealInFinderMenu";
 
 type TabId = "files" | "diff" | "terminal" | "context";
@@ -57,10 +58,12 @@ interface FileRowProps {
   active?: boolean;
   onOpen: (path: string) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
+  onMore?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
-function FileRow({ name, path, dir, tag, active, onOpen, onContextMenu }: FileRowProps) {
-  return (
+function FileRow({ name, path, dir, tag, active, onOpen, onContextMenu, onMore }: FileRowProps) {
+  const tr = useT();
+  const row = (
     <button
       type="button"
       className={`file-row ${active ? "active" : ""}`}
@@ -75,6 +78,21 @@ function FileRow({ name, path, dir, tag, active, onOpen, onContextMenu }: FileRo
       </span>
       {tag && <span className="tag">{tag}</span>}
     </button>
+  );
+  if (!onMore) return row;
+  return (
+    <div className="file-row-wrap">
+      {row}
+      <button
+        type="button"
+        className="file-row-more"
+        aria-label={tr("文件操作")}
+        title={tr("文件操作")}
+        onClick={onMore}
+      >
+        <MoreIcon size={14} />
+      </button>
+    </div>
   );
 }
 
@@ -133,12 +151,6 @@ function clampPanelWidth(width: number) {
   return Math.min(max, Math.max(PANEL_MIN_WIDTH, Math.round(width)));
 }
 
-function diffLineClass(line: string): string {
-  if (line.startsWith("+")) return "add";
-  if (line.startsWith("-")) return "del";
-  return "ctx";
-}
-
 function fileNameOf(path: string): string {
   const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;
   const idx = trimmed.lastIndexOf("/");
@@ -164,7 +176,7 @@ function readPanelWidth() {
 
 export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, openRequest = null, contextEntries = [], context = null, tabRequest = null, onClose, onQuote, terminalFontSize = TERMINAL_FONT_SIZE_DEFAULT }: ContextPanelProps) {
   const tr = useT();
-  const { openRevealMenu, menuElement: revealMenu } = useRevealInFinderMenu();
+  const { openRevealMenu, openRevealMenuAt, menuElement: revealMenu } = useRevealInFinderMenu();
   const [width, setWidth] = useState<number>(readPanelWidth);
   /** 已打开的页签（按固定顺序）；首次打开面板默认只打开「文件」，其余通过菜单按需打开 */
   const [openedTabs, setOpenedTabs] = useState<TabId[]>(["files"]);
@@ -215,33 +227,18 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
   const [entries, setEntries] = useState<FsEntry[] | null>(null);
   const [fsError, setFsError] = useState<string | null>(null);
   const [status, setStatus] = useState<GitStatus | null>(null);
-  const [diff, setDiff] = useState<string | null>(null);
   const [diffPath, setDiffPath] = useState<string | null>(null);
   /** 手动刷新进行中（用于旋转图标与禁用按钮） */
   const [refreshing, setRefreshing] = useState(false);
   /** 已打开文件查看器的重新加载计数 */
   const [viewerReloadTick, setViewerReloadTick] = useState(0);
   const changedFiles = status && status.files && typeof status.files === "object" ? Object.entries(status.files) : [];
-  /** 当前 diff 目标：未手选文件时默认展示第一个变更文件 */
-  const currentDiffFile = diffPath ?? (changedFiles[0]?.[0] ?? null);
   /** 打开的文件标签页（按打开顺序），可同时打开多个文件 */
   const [fileTabs, setFileTabs] = useState<PanelFileTab[]>([]);
   /** 当前激活的标签页 id；null 表示正在查看文件列表 */
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const tabScrollRef = useRef<HTMLDivElement>(null);
-  const diffViewRef = useRef<HTMLDivElement>(null);
-  const {
-    popup: diffQuotePopup,
-    capture: captureDiffQuote,
-    clear: clearDiffQuote,
-    apply: applyDiffQuote,
-  } = useDomSelectionQuote({ root: diffViewRef, onQuote });
-
-  // 切换文件/标签/会话时清掉残留的划选引用浮层
-  useEffect(() => {
-    clearDiffQuote();
-  }, [diffPath, tab, cwd, clearDiffQuote]);
 
   // 切换会话（或同会话内 cwd 改变）时保存旧会话查看状态并恢复目标会话的，避免同项目会话间串文件
   const storeRef = useRef<PanelViewStateStore | null>(null);
@@ -259,13 +256,17 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
     setDiffPath(saved?.diffPath ?? null);
     setFileTabs(saved?.tabs ?? []);
     setActiveKey(saved?.activeKey ?? null);
-    setDiff(null);
   }
 
-  /** 打开文件：已打开则激活对应标签页并更新定位，否则在末尾追加新标签页 */
-  function openFile(path: string, viewerCwd: string | null, locate: PanelLocate | null) {
+  /** 打开文件：已打开则激活对应标签页并更新定位/模式，否则在末尾追加新标签页 */
+  function openFile(
+    path: string,
+    viewerCwd: string | null,
+    locate: PanelLocate | null,
+    mode: PanelViewerMode | null = null,
+  ) {
     const base = normalizeViewerCwd(viewerCwd, cwd);
-    setFileTabs((prev) => openFileTab(prev, { path, viewerCwd: base, locate }).tabs);
+    setFileTabs((prev) => openFileTab(prev, { path, viewerCwd: base, locate, mode }).tabs);
     setActiveKey(fileTabId(path, base));
     setOpenedTabs((prev) => withOpenedTab(prev, "files"));
     setTab("files");
@@ -368,23 +369,6 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
     };
   }, [cwd]);
 
-  // diff 内容（未手选文件时默认加载第一个变更文件）
-  useEffect(() => {
-    if (!cwd || tab !== "diff" || !currentDiffFile) return;
-    let alive = true;
-    setDiff(null);
-    gitDiff(cwd, currentDiffFile)
-      .then((d) => {
-        if (alive) setDiff(d);
-      })
-      .catch(() => {
-        if (alive) setDiff("");
-      });
-    return () => {
-      alive = false;
-    };
-  }, [cwd, tab, currentDiffFile]);
-
   function startResize(e: React.PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -432,7 +416,7 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
     openFile(path, null, null);
   }
 
-  /** 手动刷新文件列表、git 状态、当前 diff 并重新加载已打开的文件查看器 */
+  /** 手动刷新文件列表、git 状态并重新加载已打开的文件查看器 */
   async function refreshPanel() {
     if (!cwd || refreshing) return;
     setRefreshing(true);
@@ -451,22 +435,9 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
       const nextStatus = statusResult.status === "fulfilled" ? statusResult.value : null;
       setStatus(nextStatus);
       const nextFiles = nextStatus && nextStatus.files && typeof nextStatus.files === "object" ? Object.keys(nextStatus.files) : [];
-      // 原 diff 目标已不在变更列表中时回退，改由默认第一个变更文件接替
+      // 原 diff 目标已不在变更列表中时清除高亮
       const nextDiffPath = diffPath && nextFiles.includes(diffPath) ? diffPath : null;
       if (nextDiffPath !== diffPath) setDiffPath(nextDiffPath);
-      if (tab === "diff") {
-        const targetDiff = nextDiffPath ?? nextFiles[0] ?? null;
-        if (targetDiff) {
-          setDiff(null);
-          try {
-            setDiff(await gitDiff(cwd, targetDiff));
-          } catch {
-            setDiff("");
-          }
-        } else {
-          setDiff(null);
-        }
-      }
       setViewerReloadTick((v) => v + 1);
       // 本地请求过快时至少保留可见的旋转反馈，避免点击后"只闪一下"
       const elapsed = Date.now() - startedAt;
@@ -652,6 +623,12 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
                     locate={activeTab.locate}
                     onQuote={onQuote}
                     reloadTick={viewerReloadTick}
+                    initialMode={activeTab.mode ?? null}
+                    modeRequest={
+                      activeTab.modeTick != null
+                        ? { mode: activeTab.mode ?? null, tick: activeTab.modeTick }
+                        : null
+                    }
                   />
                 </Suspense>
               </div>
@@ -681,6 +658,10 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
                           tag={status?.files[dir ? `${dir}/${e.name}` : e.name]}
                           onOpen={(p) => openRow(p, e.dir)}
                           onContextMenu={(ev) => openRevealMenu(ev, cwd, dir ? `${dir}/${e.name}` : e.name)}
+                          onMore={(ev) => {
+                            const r = ev.currentTarget.getBoundingClientRect();
+                            openRevealMenuAt(Math.max(8, r.right - 176), r.bottom + 4, cwd, dir ? `${dir}/${e.name}` : e.name);
+                          }}
                         />
                       ))}
                     {entries && entries.length === 0 && <div className="empty">{tr("空目录")}</div>}
@@ -701,45 +682,36 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
               <>
                 <div className="change-list">
                   {changedFiles.map(([p, code]) => (
-                    <button
-                      type="button"
-                      key={p}
-                      className={`change-row ${diffPath === p ? "active" : ""}`}
-                      onContextMenu={(ev) => openRevealMenu(ev, cwd, p)}
-                      onClick={() => {
-                        setDiffPath(p);
-                        setDiff(null);
-                      }}
-                    >
-                      <span className="change-code">{code}</span>
-                      <span className="file-icon"><FileTypeIcon path={p} size={14} /></span>
-                      <span className="change-path">{p}</span>
-                    </button>
+                    <div key={p} className="change-row-wrap">
+                      <button
+                        type="button"
+                        className={`change-row ${diffPath === p ? "active" : ""}`}
+                        onContextMenu={(ev) => openRevealMenu(ev, cwd, p)}
+                        onClick={() => {
+                          setDiffPath(p);
+                          // 点击变更文件时以 diff 模式在「文件」页签打开（或激活）标签页
+                          openFile(p, null, null, "diff");
+                        }}
+                      >
+                        <span className="change-code">{code}</span>
+                        <span className="file-icon"><FileTypeIcon path={p} size={14} /></span>
+                        <span className="change-path">{p}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="file-row-more"
+                        aria-label={tr("文件操作")}
+                        title={tr("文件操作")}
+                        onClick={(ev) => {
+                          const r = ev.currentTarget.getBoundingClientRect();
+                          openRevealMenuAt(Math.max(8, r.right - 176), r.bottom + 4, cwd, p);
+                        }}
+                      >
+                        <MoreIcon size={14} />
+                      </button>
+                    </div>
                   ))}
                 </div>
-                <div className="diff-head">
-                  <span>{currentDiffFile}</span>
-                </div>
-                <div
-                  className="diff-view"
-                  ref={diffViewRef}
-                  onMouseUp={captureDiffQuote}
-                  onKeyUp={captureDiffQuote}
-                  onScroll={clearDiffQuote}
-                >
-                  {diff === null && <div className="empty">{tr("加载中…")}</div>}
-                  {diff !== null && diff.trim() === "" && <div className="empty">{tr("无差异")}</div>}
-                  {diff !== null &&
-                    diff.trim() !== "" &&
-                    diff.split("\n").map((line, i) => (
-                      <div key={i} className={`diff-line ${diffLineClass(line)}`}>
-                        {line}
-                      </div>
-                    ))}
-                </div>
-                {diffQuotePopup && onQuote && (
-                  <SelectionQuoteButton popup={diffQuotePopup} onQuote={applyDiffQuote} />
-                )}
               </>
             )}
           </div>

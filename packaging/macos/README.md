@@ -41,6 +41,7 @@ bash packaging/macos/build-app.sh
 
 菜单：
 
+- **Pi Web → Check for Updates…** — 检查并在线更新到最新版本（也可点击输入框底部的「可升级至 vX」）
 - **Pi Web → Open in Browser** — 在默认浏览器里打开当前地址
 - **Pi Web → Restart Server** — 重启后台服务并重新加载页面
 - **Pi Web → Show Server Log** — 打开 `~/Library/Logs/PiWeb/server.log`
@@ -52,6 +53,12 @@ bash packaging/macos/build-app.sh
 那个实例，不再起第二个服务。端口被其他程序占用时会自动顺延到下一个空闲端口。
 
 日志：`~/Library/Logs/PiWeb/server.log`
+
+## 在线更新
+
+启动器会向 server 注入 `PIWEB_DESKTOP=1`、`PIWEB_APP_PATH`、`PIWEB_LAUNCHER_PID`。server 从 GitHub Release 的 `latest.json`（可用 `PIWEB_UPDATE_FEED` 覆盖地址）读取最新版本与当前平台安装包，下载后校验 SHA-256、解压验证版本号；点「重启并更新」时会运行一个独立脚本，等旧 app 退出后替换 `Pi Web.app` 并重新打开（失败自动回滚并重开旧版本）。更新日志在 `~/Library/Application Support/PiWeb/updates/update.log`。
+
+本地发布清单可用 `node packaging/update-manifest.mjs --base-url <release-url> out/piweb-*.zip > latest.json` 生成。
 
 ## 调试用环境变量
 

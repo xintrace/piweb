@@ -13,13 +13,27 @@
 import AppKit
 import Darwin
 import Foundation
+import UserNotifications
 import WebKit
 
 let appName = "Pi Web"
 let defaultPort = 30142
 let minNodeMajor = 20
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+/// 避免 WKUserContentController 强持有 AppDelegate 造成循环引用
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+
+    init(_ target: WKScriptMessageHandler) {
+        self.target = target
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, UNUserNotificationCenterDelegate {
     private var server: Process?
     private var window: NSWindow?
     private var webView: WKWebView?
@@ -41,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installSignalHandlers()
         buildMainMenu()
+        UNUserNotificationCenter.current().delegate = self
         payloadURL = Bundle.main.resourceURL?.appendingPathComponent("payload")
         port = ProcessInfo.processInfo.environment["PIWEB_PORT"]
             ?? UserDefaults.standard.string(forKey: "piweb.port")
@@ -70,11 +85,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About \(appName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(menuItem("Check for Updates…", #selector(checkUpdatesAction), "", symbol: "arrow.triangle.2.circlepath"))
         appMenu.addItem(.separator())
-        appMenu.addItem(menuItem("Open in Browser", #selector(openInBrowserAction), ""))
-        appMenu.addItem(menuItem("Show Server Log", #selector(showLogAction), ""))
-        appMenu.addItem(menuItem("Restart Server", #selector(restartAction), ""))
-        appMenu.addItem(menuItem("Port…", #selector(changePortAction), ""))
+        appMenu.addItem(menuItem("Open in Browser", #selector(openInBrowserAction), "", symbol: "globe"))
+        appMenu.addItem(menuItem("Show Server Log", #selector(showLogAction), "", symbol: "doc.text"))
+        appMenu.addItem(menuItem("Restart Server", #selector(restartAction), "", symbol: "arrow.clockwise"))
+        appMenu.addItem(menuItem("Port…", #selector(changePortAction), "", symbol: "number"))
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
@@ -119,14 +135,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         NSApp.windowsMenu = windowMenu
     }
 
-    private func menuItem(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem {
+    private func menuItem(_ title: String, _ action: Selector, _ key: String, symbol: String? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
+        if let symbol, let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+            item.image = image
+        }
         return item
     }
 
     @objc private func openInBrowserAction() {
         NSWorkspace.shared.open(serverURL)
+    }
+
+    @objc private func checkUpdatesAction() {
+        // 页面里的 VersionStatus 监听该事件：强制刷新版本信息并打开更新面板
+        showWindow(forceLoad: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            self?.webView?.evaluateJavaScript("window.dispatchEvent(new Event('piweb-check-updates'))", completionHandler: nil)
+        }
     }
 
     @objc private func showLogAction() {
@@ -195,6 +222,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.preferences.isElementFullscreenEnabled = true
+        // 隐藏系统标题栏后，用 page 内的 class 为红黄绿按钮预留位置，并接管空白区域拖拽
+        let shellScript = WKUserScript(
+            source: """
+            (function () {
+              var mark = function () {
+                if (document.documentElement) document.documentElement.classList.add('piweb-macos-shell');
+              };
+              mark();
+              if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', mark, { once: true });
+              }
+            })();
+            """,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        )
+        configuration.userContentController.addUserScript(shellScript)
+        configuration.userContentController.add(WeakScriptMessageHandler(self), name: "piwebWindowDrag")
+        configuration.userContentController.add(WeakScriptMessageHandler(self), name: "piwebNotify")
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -204,11 +250,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
+        // 隐藏标题栏：内容铺满窗口，只保留左上角红黄绿按钮浮动在内容之上
         window.title = appName
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.minSize = NSSize(width: 900, height: 600)
         window.isReleasedWhenClosed = false
         window.contentView = webView
@@ -221,6 +271,103 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             NSApp.activate(ignoringOtherApps: true)
         }
         webView.load(URLRequest(url: serverURL))
+    }
+
+    // MARK: - WKScriptMessageHandler
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        // 页面顶部空白区域按下时，用当前鼠标事件拖动窗口（隐藏标题栏后原生拖拽区不再可用）
+        if message.name == "piwebWindowDrag" {
+            guard let window, let event = NSApp.currentEvent else { return }
+            window.performDrag(with: event)
+            return
+        }
+        if message.name == "piwebNotify" {
+            handleNotifyMessage(message.body)
+        }
+    }
+
+    // MARK: - Notifications
+
+    /// 页面通过 WKWebView 的原生桥发来通知请求：未授权时请求系统权限，授权后发送本地通知
+    private func handleNotifyMessage(_ body: Any) {
+        guard let dict = body as? [String: Any],
+              let kind = dict["type"] as? String else { return }
+        if kind == "requestPermission" {
+            requestNotificationPermission()
+            return
+        }
+        guard kind == "notify",
+              let title = dict["title"] as? String else { return }
+        let bodyText = dict["body"] as? String ?? ""
+        let tag = dict["tag"] as? String ?? UUID().uuidString
+        postNativeNotification(title: title, body: bodyText, tag: tag)
+    }
+
+    private func requestNotificationPermission() {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+            if let error {
+                DispatchQueue.main.async { self.logLine("[piweb] notification permission error: \(error.localizedDescription)") }
+            } else {
+                DispatchQueue.main.async { self.logLine("[piweb] notification permission granted=\(granted)") }
+            }
+        }
+    }
+
+    private func postNativeNotification(title: String, body: String, tag: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            // 从未询问过权限时顺便弹一次系统授权请求，本次通知随后会被丢弃
+            if settings.authorizationStatus == .notDetermined {
+                self.requestNotificationPermission()
+                return
+            }
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+                DispatchQueue.main.async {
+                    self.logLine("[piweb] notification skipped (authorizationStatus=\(settings.authorizationStatus.rawValue))")
+                }
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            content.userInfo = ["tag": tag]
+            let request = UNNotificationRequest(identifier: tag, content: content, trigger: nil)
+            center.add(request) { error in
+                if let error {
+                    DispatchQueue.main.async { self.logLine("[piweb] notification add failed: \(error.localizedDescription)") }
+                }
+            }
+        }
+    }
+
+    /// 应用在前台时也显示通知横幅
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound, .list])
+    }
+
+    /// 点击原生通知：回到对应会话（通知已被系统标记为已投递）
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let tag = response.notification.request.content.userInfo["tag"] as? String ?? ""
+        let tagJSON = (try? JSONSerialization.data(withJSONObject: tag, options: .fragmentsAllowed))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
+        DispatchQueue.main.async {
+            self.showWindow(forceLoad: false)
+            NSApp.activate(ignoringOtherApps: true)
+            let script = "window.__piwebNotifyClick && window.__piwebNotifyClick(\(tagJSON));"
+            self.webView?.evaluateJavaScript(script, completionHandler: nil)
+        }
+        completionHandler()
     }
 
     // MARK: - Server
@@ -292,6 +439,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         if let existing = env["PATH"], !existing.isEmpty { parts.append(existing) }
         if let bundled = bundledNodeBinDir() { parts.append(bundled) }
         env["PATH"] = parts.joined(separator: ":")
+        // 让 server 识别桌面 app 模式，并提供在线更新所需的安装路径与外壳进程信息
+        env["PIWEB_DESKTOP"] = "1"
+        env["PIWEB_APP_PATH"] = Bundle.main.bundlePath
+        env["PIWEB_LAUNCHER_PID"] = String(ProcessInfo.processInfo.processIdentifier)
         process.environment = env
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = log
