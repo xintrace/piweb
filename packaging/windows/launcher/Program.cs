@@ -226,7 +226,8 @@ internal static class Program
             using var response = await Http.GetAsync($"http://127.0.0.1:{candidate}/api/health", cts.Token);
             if (!response.IsSuccessStatusCode) return false;
             var text = await response.Content.ReadAsStringAsync();
-            return text.Contains("\"ok\":true") && text.Contains("sessionsRoot");
+            // 仅复用已有的桌面模式实例（desktop:true）；web/npm 实例不能复用，否则 app 会加载成 web 界面导致在线更新不可用
+            return text.Contains("\"ok\":true") && text.Contains("sessionsRoot") && text.Contains("\"desktop\":true");
         }
         catch
         {

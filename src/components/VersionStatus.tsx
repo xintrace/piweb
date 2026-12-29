@@ -234,9 +234,7 @@ export function VersionStatus({
     }
   }
 
-  if (!data) return null;
-
-  const station = data.station;
+  const station = data?.station ?? null;
 
   function renderPiEntry(entry: VersionEntry) {
     const copied = copiedKey === "pi";
@@ -259,6 +257,7 @@ export function VersionStatus({
   }
 
   function renderStationEntry() {
+    if (!station) return null;
     const copied = copiedKey === "station";
     if (!desktop) {
       if (compact) return null;
@@ -328,7 +327,6 @@ export function VersionStatus({
   }
 
   function renderUpdateBody() {
-    if (!data) return null;
     if (checking) return <div className="update-pop-note">{tr("正在检查更新…")}</div>;
     if (checkError) {
       return (
@@ -337,6 +335,7 @@ export function VersionStatus({
         </div>
       );
     }
+    if (!data || !station) return null;
 
     if (!desktop) {
       if (station.updateAvailable && station.latest) {
@@ -471,6 +470,11 @@ export function VersionStatus({
           document.body,
         )
       : null;
+
+  // 版本数据尚未拿到（或首次请求失败）时仍渲染面板，保证「检查更新」点击有可见反馈
+  if (!data) {
+    return <div className={`version-status${compact ? " compact" : ""}`}>{panel}</div>;
+  }
 
   return (
     <div className={`version-status${compact ? " compact" : ""}`}>

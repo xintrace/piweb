@@ -840,7 +840,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         return errno == ECONNREFUSED
     }
 
-    /// 端口上是已有的 piweb（由 npm `piweb` 或其他实例启动）吗？
+    /// 端口上是已有的桌面模式 piweb 实例吗？
+    /// 仅 web/npm 实例（/api/health 不带 desktop:true）不能复用：否则 app 会加载成 web 界面，
+    /// 菜单「Check for Updates…」与设置页的在线更新都不可用，因此应另起桌面 server。
     private func isPiWebRunning(_ port: Int) -> Bool {
         guard let url = URL(string: "http://127.0.0.1:\(port)/api/health") else { return false }
         let semaphore = DispatchSemaphore(value: 0)
@@ -851,7 +853,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let task = URLSession.shared.dataTask(with: request) { data, response, _ in
             if let http = response as? HTTPURLResponse, http.statusCode == 200,
                let data = data, let text = String(data: data, encoding: .utf8),
-               text.contains("\"ok\":true"), text.contains("sessionsRoot") {
+               text.contains("\"ok\":true"), text.contains("sessionsRoot"), text.contains("\"desktop\":true") {
                 ok = true
             }
             semaphore.signal()
