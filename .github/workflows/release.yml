@@ -22,9 +22,7 @@ jobs:
       matrix:
         include:
           - target: macos
-            arch: arm64
-          - target: macos
-            arch: x64
+            arch: all
           - target: windows
             arch: x64
     steps:
@@ -47,11 +45,12 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      # 两个架构在同一台 macOS runner 上顺序构建，避免并发等待两个 hosted arm64 runner
       - name: Build macOS app
         if: matrix.target == 'macos'
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: bash packaging/macos/build-app.sh
+        run: |
+          ARCH=arm64 bash packaging/macos/build-app.sh
+          ARCH=x64 bash packaging/macos/build-app.sh
 
       - name: Build Windows app
         if: matrix.target == 'windows'
@@ -62,8 +61,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'macos'
         with:
-          name: piweb-macos-${{ matrix.arch }}
-          path: packaging/macos/out/piweb-macos-${{ matrix.arch }}.zip
+          name: piweb-macos
+          path: packaging/macos/out/piweb-macos-*.zip
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
