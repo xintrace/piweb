@@ -115,7 +115,7 @@ jobs:
           base_url="https://github.com/${GITHUB_REPOSITORY}"
           base_url="${base_url}/releases/download/${TAG}/"
           node packaging/update-manifest.mjs \
-            --base-url "$base_url" \\
+            --base-url "$base_url" \
             out/piweb-*.zip > out/latest.json
           cat out/latest.json
 
