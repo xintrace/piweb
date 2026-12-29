@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
+import { access, mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseGitHubSource } from "../server/skills-install.mjs";
 
@@ -205,6 +205,71 @@ test("server: 安全校验、ETag 与崩溃兜底", async (t) => {
     assert.deepEqual(body.failed, []);
     const list = await fetch(`${BASE}/api/sessions`).then((r) => r.json());
     assert.ok(!list.some((s) => s.id === "test-session-2"));
+  });
+
+  await t.test("会话移动到其它项目：改写 header.cwd、迁移文件并保留会话 id 与内容", async () => {
+    const srcDir = join(sessionsRoot, "--tmp-move-src--");
+    await mkdir(srcDir, { recursive: true });
+    const targetProject = join(temp, "target-project");
+    await mkdir(targetProject, { recursive: true });
+    const srcFile = join(srcDir, "2026-12-25T00-00-00-000Z_moveme.jsonl");
+    const bodyLines = [
+      { type: "session", id: "move-session-1", timestamp: "2026-12-25T00:00:00.000Z", cwd: "/tmp/move-src" },
+      { type: "session_info", id: "si1", parentId: null, timestamp: "2026-12-25T00:00:01.000Z", name: "要搬家的会话" },
+      { type: "message", id: "m1", parentId: null, timestamp: "2026-12-25T00:00:02.000Z", message: { role: "user", content: [{ type: "text", text: "保留我" }] } },
+    ];
+    await writeFile(srcFile, bodyLines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const beforeMtime = (await stat(srcFile)).mtimeMs;
+
+    // 非法目标目录返回 400
+    const bad = await fetch(`${BASE}/api/sessions/move`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: BASE },
+      body: JSON.stringify({ id: "move-session-1", cwd: join(temp, "does-not-exist") }),
+    });
+    assert.equal(bad.status, 400);
+
+    const res = await fetch(`${BASE}/api/sessions/move`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: BASE },
+      body: JSON.stringify({ id: "move-session-1", cwd: targetProject }),
+    });
+    assert.equal(res.status, 200);
+    const result = await res.json();
+    assert.equal(result.ok, true);
+    assert.equal(result.moved.length, 1);
+    assert.equal(result.moved[0].id, "move-session-1");
+    assert.equal(result.moved[0].cwd, await realpath(targetProject));
+    const expectedDir = `--${(await realpath(targetProject)).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+    assert.equal(dirname(result.moved[0].file), join(sessionsRoot, expectedDir));
+    await assert.rejects(access(srcFile), "原位置会话文件应已移走");
+
+    const raw = await readFile(result.moved[0].file, "utf8");
+    const lines = raw.trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(lines[0].cwd, await realpath(targetProject));
+    assert.equal(lines[0].id, "move-session-1");
+    assert.equal(lines[2].message.content[0].text, "保留我");
+    assert.ok(Math.abs((await stat(result.moved[0].file)).mtimeMs - beforeMtime) < 10, "移动不应改变 mtime 排序");
+
+    const list = await fetch(`${BASE}/api/sessions`).then((r) => r.json());
+    const item = list.find((s) => s.id === "move-session-1");
+    assert.ok(item);
+    assert.equal(item.cwd, await realpath(targetProject));
+    assert.equal(item.name, "要搬家的会话");
+
+    const detail = await fetch(`${BASE}/api/sessions/move-session-1`).then((r) => r.json());
+    assert.equal(detail.cwd, await realpath(targetProject));
+    assert.equal(detail.file, result.moved[0].file);
+
+    // 再次移动到同一项目：幂等成功且不产生重复文件
+    const again = await fetch(`${BASE}/api/sessions/move`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: BASE },
+      body: JSON.stringify({ ids: ["move-session-1"], cwd: targetProject }),
+    }).then((r) => r.json());
+    assert.equal(again.moved.length, 1);
+    assert.equal(again.moved[0].file, result.moved[0].file);
+    assert.equal((await readdir(dirname(result.moved[0].file))).filter((f) => f.endsWith(".jsonl")).length, 1);
   });
 
   await t.test("会话详情支持 ETag 与 304", async () => {

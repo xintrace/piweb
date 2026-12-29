@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RemoteDeviceItem, RemoteOrgMember, RemoteSnapshot, SessionDetail, SessionSummary, WatchInfoPayload, WatchLinkItem } from "./types";
 import { translateServerError } from "./i18n";
 import { applySessionDelta, type SessionDelta } from "./sessionListDelta";
@@ -93,7 +93,13 @@ export function useSessions() {
     };
   }, []);
 
-  return { sessions, error, loaded };
+  // 本地立即应用服务端返回的会话摘要变更（例如跨项目移动后 SSE 尚未到达时先刷新界面）
+  const patchSessions = useCallback((updates: Map<string, Partial<SessionSummary>>) => {
+    if (updates.size === 0) return;
+    setSessions((prev) => prev.map((s) => (updates.has(s.id) ? { ...s, ...updates.get(s.id)! } : s)));
+  }, []);
+
+  return { sessions, error, loaded, patchSessions };
 }
 
 // 会话详情缓存：切回看过的会话时先用缓存立即渲染，再带 ETag 后台静默刷新，
@@ -890,6 +896,30 @@ export async function deleteSessions(ids: string[]): Promise<{ ok: boolean; dele
   return {
     ok: true,
     deleted: Array.isArray(body.deleted) ? body.deleted : [],
+    failed: Array.isArray(body.failed) ? body.failed : [],
+  };
+}
+
+export interface MoveSessionsResult {
+  ok: boolean;
+  cwd: string;
+  moved: { id: string; file: string; cwd: string }[];
+  failed: { id: string; error: string }[];
+}
+
+/** 将一个或多个会话移动到指定项目目录 */
+export async function moveSessionsToProject(ids: string[], cwd: string): Promise<MoveSessionsResult> {
+  const r = await fetch("/api/sessions/move", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ids, cwd }),
+  });
+  const body = (await r.json().catch(() => ({}))) as Partial<MoveSessionsResult> & { error?: string };
+  if (!r.ok) throw new Error(translateServerError(body.error ?? "") || `move sessions ${r.status}`);
+  return {
+    ok: Boolean(body.ok),
+    cwd: String(body.cwd ?? cwd),
+    moved: Array.isArray(body.moved) ? body.moved : [],
     failed: Array.isArray(body.failed) ? body.failed : [],
   };
 }

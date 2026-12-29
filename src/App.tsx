@@ -27,6 +27,7 @@ import {
   putServerDefaultCwd,
   isPiUnavailableError,
   branchSessionAt,
+  moveSessionsToProject,
   fsStat,
   openInSystem,
   revealInFinder,
@@ -54,6 +55,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ConfirmHost } from "./components/ConfirmHost";
 import { UiRequestCard } from "./components/UiRequestCard";
 import { Sidebar } from "./components/Sidebar";
+import { MoveSessionDialog } from "./components/MoveSessionDialog";
 import { SideLoading } from "./components/SideLoading";
 import { SessionBranchMenu } from "./components/SessionBranchMenu";
 import { SessionShareMenu } from "./components/SessionShareMenu";
@@ -80,6 +82,7 @@ import {
   splitLeadingQuotes,
   type QueueImage,
 } from "./appHelpers";
+import { computeSessionRouteUpdate, readSessionRoute, sessionPathFor } from "./sessionRoute";
 import { replaceSessionRefsWithTokens } from "./sessionRefs";
 import { replaceSkillBlockWithCommand, userMessageMatchKey } from "./skillRefs";
 import { streamTurnStore } from "./streamStore";
@@ -148,7 +151,7 @@ function settingsPathFor(tab: SettingsTab): string {
 
 export function App() {
   const tr = useT();
-  const { sessions, error, loaded: sessionsLoaded } = useSessions();
+  const { sessions, error, loaded: sessionsLoaded, patchSessions } = useSessions();
   const { data: remoteSnapshot } = useRemoteSnapshot();
   const remoteOn = Boolean(remoteSnapshot?.remote.on);
   const {
@@ -171,7 +174,12 @@ export function App() {
     sessionView,
     applyStationPrefs,
   } = useStationPrefs();
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // 刷新/直接打开 `/session/<id>` 时从 URL 恢复当前会话（未落盘的 draft id 刷新后无意义，忽略）
+  const [initialRoute] = useState(() => {
+    const r = readSessionRoute();
+    return r && !isDraftId(r.id) ? r : null;
+  });
+  const [activeId, setActiveId] = useState<string | null>(initialRoute?.id ?? null);
   const [panelOpen, setPanelOpen] = useState(false);
   /** 外部请求右侧面板切页签（上下文弹层 → 打开「上下文」） */
   const [panelTabRequest, setPanelTabRequest] = useState<{ tab: "context"; tick: number } | null>(null);
@@ -221,8 +229,10 @@ export function App() {
     setSettingsOpen(false);
     setSettingsTab(null);
     if (parseSettingsPath(window.location.pathname) !== null) {
+      const id = activeIdRef.current;
+      const fallbackUrl = id && !isDraftId(id) ? sessionPathFor(id) : "/";
       if (window.history.state?.piwebSettings) window.history.back();
-      else window.history.replaceState(null, "", "/");
+      else window.history.replaceState(window.history.state, "", fallbackUrl);
     }
   }
 
@@ -237,12 +247,25 @@ export function App() {
     }
   }
 
-  // 浏览器返回/前进：同步设置页开关与页签
+  // 浏览器返回/前进：同步设置页开关与页签，以及地址栏里的会话
   useEffect(() => {
     const onPopState = () => {
       const tab = parseSettingsPath(window.location.pathname);
       setSettingsOpen(tab !== null);
       setSettingsTab(tab);
+      if (tab === null) {
+        const route = readSessionRoute();
+        if (route && !isDraftId(route.id)) {
+          urlSessionIdRef.current = route.id;
+          setActiveId(route.id);
+          setViewBranchLeaf(route.leaf);
+          const s = sessionsRef.current.find((x) => x.id === route.id);
+          if (s) restoreLive(s);
+        } else {
+          // 回退到 `/`：地址栏已是 `/`，保持当前会话但下次切换会话时重新同步 URL
+          urlSessionIdRef.current = null;
+        }
+      }
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -274,7 +297,7 @@ export function App() {
   /** 实时工具卡（tool_execution_start → update → end），用于展示运行中工具的输出/diff */
 
   /** 查看历史分支：保存选中的分支 leafId；null 表示跟随当前分支 */
-  const [viewBranchLeaf, setViewBranchLeaf] = useState<string | null>(null);
+  const [viewBranchLeaf, setViewBranchLeaf] = useState<string | null>(initialRoute?.leaf ?? null);
   /** 全文搜索命中后的跳转目标：打开会话后滚动到对应条目 */
   const [jumpTarget, setJumpTarget] = useState<{
     file: string;
@@ -492,6 +515,10 @@ export function App() {
   }, [input, activeId, drafts]);
   // 草稿落盘瞬间真实会话已知道但 SSE 会话列表还没更新，先拿它做过渡避免界面闪空
   const [optimisticSessions, setOptimisticSessions] = useState<SessionSummary[]>([]);
+  /** 「移动到项目」对话框目标列表；null 表示关闭 */
+  const [moveTargets, setMoveTargets] = useState<SessionSummary[] | null>(null);
+  const [movingSessions, setMovingSessions] = useState(false);
+  const [revealProject, setRevealProject] = useState<{ cwd: string; seq: number } | null>(null);
   // 草稿 id -> 落盘后的真实会话 id：供侧栏继承原位置，避免首次对话后跳到列表最前
   const [sessionIdAliases, setSessionIdAliases] = useState<ReadonlyMap<string, string>>(() => new Map());
   // 每次对话发送时递增序号并记录会话 id，通知侧栏把该会话移到最前
@@ -506,7 +533,12 @@ export function App() {
       return next;
     });
   };
-  const pickedOnce = useRef(false);
+  const pickedOnce = useRef(initialRoute !== null);
+  /** 启动时从 URL 恢复的会话，待会话列表加载后校验存在并恢复运行态；不存在则回退默认会话 */
+  const pendingRouteRef = useRef<{ id: string; leaf: string | null } | null>(initialRoute);
+  /** 当前地址栏已反映的正式会话 id（用于区分 push 与 replace） */
+  const urlSessionIdRef = useRef<string | null>(initialRoute?.id ?? null);
+
   const activeRef = useRef<SessionSummary | null>(null);
   /** 正在重新生成标题的会话 id，防止重复点击重复请求 */
   const titleGeneratingRef = useRef<Set<string>>(new Set());
@@ -765,8 +797,32 @@ export function App() {
     setRpcError(e instanceof Error ? e.message : String(e));
   }
 
-  // 首次拿到会话列表后默认选中最近的一条；手机端配置了默认新会话目录时，直接落在默认目录的新会话草稿
+  // 首次拿到会话列表：若 URL 指定了会话则优先打开（列表里暂时找不到时保留该 id，详情接口可直接按 id 拉取），
+  // 否则默认选中最近的一条；手机端配置了默认新会话目录时，直接落在默认目录的新会话草稿
   useEffect(() => {
+    const pending = pendingRouteRef.current;
+    if (pending) {
+      if (!sessionsLoaded) return;
+      pendingRouteRef.current = null;
+      const target =
+        sessions.find((s) => s.id === pending.id) ??
+        optimisticSessions.find((s) => s.id === pending.id) ??
+        null;
+      if (target) {
+        setActiveId(target.id);
+        restoreLive(target);
+      } else {
+        // 会话可能已被删除：回退到最近会话，URL 同步 effect 会修正地址栏
+        const fallback = sessions[0] ?? null;
+        if (fallback) {
+          setActiveId(fallback.id);
+          restoreLive(fallback);
+        } else {
+          setActiveId(null);
+        }
+      }
+      return;
+    }
     if (pickedOnce.current || activeId || !sessionsLoaded) return;
     if (isMobile && defaultCwd && !settingsOpen) {
       pickedOnce.current = true;
@@ -777,7 +833,26 @@ export function App() {
     if (sessions.length === 0) return;
     setActiveId(sessions[0]!.id);
     restoreLive(sessions[0]!);
-  }, [sessions, activeId, sessionsLoaded, isMobile, defaultCwd, settingsOpen]);
+  }, [sessions, activeId, sessionsLoaded, isMobile, defaultCwd, settingsOpen, optimisticSessions]);
+
+  // 会话切换 / 分支查看变化时同步地址栏 `/session/<id>`：正式会话之间切换用 pushState，其余用 replaceState
+  useEffect(() => {
+    const update = computeSessionRouteUpdate({
+      pathname: window.location.pathname,
+      search: window.location.search,
+      activeId,
+      leaf: viewBranchLeaf,
+      prevUrlSessionId: urlSessionIdRef.current,
+      resolveId: resolveNavId,
+      isDraft: isDraftId,
+    });
+    if (update.method !== "none") {
+      const state = { ...(window.history.state ?? {}), piwebSession: update.nextUrlSessionId };
+      if (update.method === "push") window.history.pushState(state, "", update.url);
+      else window.history.replaceState(state, "", update.url);
+    }
+    urlSessionIdRef.current = update.nextUrlSessionId;
+  }, [activeId, viewBranchLeaf, sessionIdAliases]);
 
   // 尚无新会话默认值缓存时（首次打开或清过本地存储），先用当前会话已知的模型/思考强度占位，
   // 新会话真正的默认值会在后台 rpcState 校准后覆盖缓存
@@ -1100,7 +1175,8 @@ export function App() {
       scheduleReload(0);
       return;
     }
-    if (rec.type === "host_exit" && String(rec.reason ?? "") === "restart") {
+    const exitReason = String(rec.reason ?? "");
+    if (rec.type === "host_exit" && (exitReason === "restart" || exitReason === "session_moved")) {
       // 用户主动重启 host（配置更新）：不是错误，按当前状态收束即可
       setStreaming(false);
       setPendingSend(false);
@@ -2599,6 +2675,54 @@ export function App() {
     }
   }
 
+  async function moveSessionsToDir(items: SessionSummary[], rawCwd: string) {
+    const realItems = items.filter((s) => !isDraftId(s.id));
+    if (realItems.length === 0 || !rawCwd.trim() || movingSessions) return;
+    setMovingSessions(true);
+    try {
+      const res = await moveSessionsToProject(realItems.map((s) => s.id), rawCwd.trim());
+      const targetCwd = res.cwd;
+      const byId = new Map(realItems.map((s) => [s.id, s]));
+      const updates = new Map<string, Partial<SessionSummary>>();
+      const updatedSummaries: SessionSummary[] = [];
+      for (const m of res.moved) {
+        const orig = byId.get(m.id);
+        if (!orig) continue;
+        const next = { ...orig, file: m.file, cwd: m.cwd };
+        updates.set(m.id, { file: m.file, cwd: m.cwd, editedFiles: orig.editedFiles });
+        updatedSummaries.push(next);
+      }
+      if (updates.size > 0) patchSessions(updates);
+      // 若移动中包含当前正在查看的会话：清掉旧会话 id 下的详情缓存引用（换路径后 file 变化），并立即拉取新路径详情
+      if (activeRef.current && updates.has(activeRef.current.id)) {
+        setReloadTick((v) => v + 1);
+        resetLiveState();
+      }
+      setMoveTargets(null);
+      setRevealProject({ cwd: targetCwd, seq: Date.now() });
+      // 若目标项目与当前会话视图状态相关，同时记住这个目录供后续 DirPicker 选择
+      setSavedDirs((prev) => (prev.includes(targetCwd) ? prev : [targetCwd, ...prev]));
+
+      const activeMoved = updatedSummaries.find((s) => s.id === activeRef.current?.id);
+      if (activeMoved) selectSession(activeMoved);
+
+      if (res.moved.length > 0) {
+        notify(
+          res.moved.length === 1
+            ? tr("已移动到项目：{cwd}", { cwd: targetCwd })
+            : tr("已移动 {n} 个会话到项目：{cwd}", { n: res.moved.length, cwd: targetCwd }),
+        );
+      }
+      if (res.failed.length > 0) {
+        notify(tr("{n} 个会话移动失败：{error}", { n: res.failed.length, error: res.failed[0].error }), "error");
+      }
+    } catch (e) {
+      notify(tr("移动失败：{error}", { error: e instanceof Error ? e.message : String(e) }), "error");
+    } finally {
+      setMovingSessions(false);
+    }
+  }
+
   async function cloneCurrentSession(target?: SessionSummary) {
     const cur = target ?? activeRef.current;
     if (!cur?.cwd || isDraftId(cur.id)) return;
@@ -3476,6 +3600,8 @@ export function App() {
             onExportMarkdown={(s) => void exportMarkdownSession(s)}
             onExportJson={(s) => void exportJsonSession(s)}
             onCloneSession={(s) => void cloneCurrentSession(s)}
+            onMoveSessions={(list) => setMoveTargets(list)}
+            revealProject={revealProject}
             onCollapse={() => setSbOpen(false)}
             sessionsLoading={!sessionsLoaded}
             onOpenSettings={(tab) => {
@@ -4002,6 +4128,31 @@ export function App() {
           />
         </Suspense>
       )}
+
+      {moveTargets && moveTargets.length > 0 && (() => {
+        const movable = moveTargets.filter((s) => !isDraftId(s.id));
+        if (movable.length === 0) return null;
+        const cwds = new Set(movable.map((s) => s.cwd ?? "").filter(Boolean));
+        const currentCwd = cwds.size === 1 ? (movable[0].cwd ?? null) : null;
+        const known = [
+          ...savedDirs,
+          defaultCwd ?? "",
+          ...sidebarSessions.map((s) => s.cwd ?? "").filter(Boolean),
+        ].filter((c) => Boolean(c));
+        return (
+          <MoveSessionDialog
+            count={movable.length}
+            currentCwd={currentCwd}
+            projectDirs={[...new Set(known)]}
+            defaultCwd={defaultCwd}
+            busy={movingSessions}
+            onCancel={() => {
+              if (!movingSessions) setMoveTargets(null);
+            }}
+            onConfirm={(cwd) => void moveSessionsToDir(movable, cwd)}
+          />
+        );
+      })()}
 
       <ConfirmHost />
 

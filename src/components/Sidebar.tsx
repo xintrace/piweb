@@ -19,6 +19,7 @@ import {
   CopyIcon,
   DownloadIcon,
   FolderIcon,
+  FolderInputIcon,
   FolderMinusIcon,
   FolderOpenIcon,
   FolderTreeIcon,
@@ -70,6 +71,10 @@ interface SidebarProps {
   onExportMarkdown: (session: SessionSummary) => void;
   onExportJson: (session: SessionSummary) => void;
   onCloneSession: (session: SessionSummary) => void;
+  /** 打开「移动到项目」对话框（可传单个会话、批量选中会话或项目全部会话） */
+  onMoveSessions?: (sessions: SessionSummary[]) => void;
+  /** 移动完成后通知侧边栏展开并取消「移除项目」状态的目标目录 */
+  revealProject?: { cwd: string; seq: number } | null;
   onCollapse?: () => void;
   onOpenSettings?: (tab?: "general" | "remote") => void;
   /** 首次会话快照尚未返回时为 true，避免初次加载闪「暂无会话」 */
@@ -193,6 +198,8 @@ export function Sidebar({
   onExportMarkdown,
   onExportJson,
   onCloneSession,
+  onMoveSessions,
+  revealProject,
   onCollapse,
   onOpenSettings,
   sessionsLoading = false,
@@ -291,6 +298,15 @@ export function Sidebar({
     setSelectMode(false);
     setSelectedIds(new Set());
   }, [archivedProjectFilter]);
+
+  // 外部请求展开并显示某个项目（例如会话刚移动进该项目）
+  useEffect(() => {
+    if (!revealProject?.cwd) return;
+    const cwd = revealProject.cwd;
+    setCollapsed((prev) => (prev[cwd] ? { ...prev, [cwd]: false } : prev));
+    setRemovedProjects((prev) => (prev.includes(cwd) ? prev.filter((x) => x !== cwd) : prev));
+    setSessionLimits((prev) => ({ ...prev, [cwd]: Math.max(prev[cwd] ?? SESSION_PAGE_SIZE, SESSION_PAGE_SIZE) }));
+  }, [revealProject]);
 
   // 切到合并视图时退出仅适用于项目分组的交互状态
   useEffect(() => {
@@ -1029,6 +1045,23 @@ export function Sidebar({
                     <ArchiveIcon size={12} />
                     {tr("归档")}
                   </button>
+                  {onMoveSessions && (
+                    <button
+                      type="button"
+                      className="sb-bulk-move"
+                      title={tr("移动所选会话到其他项目")}
+                      aria-label={tr("移动所选会话到其他项目")}
+                      disabled={bulkSelected.length === 0}
+                      onClick={() => {
+                        const list = bulkSelected;
+                        if (list.length === 0) return;
+                        exitBulkProject();
+                        onMoveSessions(list);
+                      }}
+                    >
+                      <FolderInputIcon size={12} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="sb-bulk-delete"
@@ -1434,6 +1467,27 @@ export function Sidebar({
               <FolderMinusIcon size={14} />
               {tr("移除项目")}
             </button>
+            {onMoveSessions && (
+              <>
+                <div className="ctx-menu-sep" />
+                <button
+                  type="button"
+                  className="ctx-menu-item"
+                  role="menuitem"
+                  disabled={projectSessions.length === 0}
+                  title={tr("将该项目全部未归档会话移动到另一个项目")}
+                  onClick={() => {
+                    const list = projectSessions;
+                    closeProjectMenu();
+                    exitBulkProject();
+                    onMoveSessions(list);
+                  }}
+                >
+                  <FolderInputIcon size={14} />
+                  {tr("移动全部会话到项目…")}
+                </button>
+              </>
+            )}
             <div className="ctx-menu-sep" />
             <button
               type="button"
@@ -1553,6 +1607,23 @@ export function Sidebar({
               <CopyIcon size={14} />
               {tr("克隆为新会话")}
             </button>
+            {onMoveSessions && !isDraftId(menu.s.id) && (
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                disabled={menu.s.running}
+                title={menu.s.running ? tr("会话正在运行，请稍后再移动") : undefined}
+                onClick={() => {
+                  const s = menu.s;
+                  closeMenu();
+                  onMoveSessions([s]);
+                }}
+              >
+                <FolderInputIcon size={14} />
+                {tr("移动到项目…")}
+              </button>
+            )}
             <div className="ctx-menu-sep" />
             <button
               type="button"

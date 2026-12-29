@@ -32,6 +32,7 @@ import {
   FileText,
   FileVideoCamera,
   Folder,
+  FolderInput,
   FolderMinus,
   FolderOpen,
   FolderTree,
@@ -103,6 +104,7 @@ export const ModelIcon = wrap(Cpu);
 export const BulbIcon = wrap(Lightbulb);
 export const FolderIcon = wrap(Folder);
 export const FolderMinusIcon = wrap(FolderMinus);
+export const FolderInputIcon = wrap(FolderInput);
 export const FolderOpenIcon = wrap(FolderOpen);
 export const FolderTreeIcon = wrap(FolderTree);
 export const FileIcon = wrap(File);

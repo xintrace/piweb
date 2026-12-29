@@ -15,6 +15,7 @@ import {
   testMcpServer,
   saveManageSkill,
   scanManageSkills,
+  trustProject,
   type ConfigFileState,
   type ConfigScope,
   type ConfigSettingsResponse,
@@ -2324,6 +2325,7 @@ function PluginsPanel({ cwd, data, onNotify, onError, onReload, onDirtyChange }:
   useDirtyReport("plugins", extDirty, onDirtyChange);
   const [extLoading, setExtLoading] = useState(false);
   const [extBusy, setExtBusy] = useState(false);
+  const [trusting, setTrusting] = useState(false);
   const extReqRef = useRef(0);
 
   const loadCfg = useCallback(async () => {
@@ -2362,6 +2364,21 @@ function PluginsPanel({ cwd, data, onNotify, onError, onReload, onDirtyChange }:
     selection?.kind === "extension"
       ? data.plugins.extensions.find((e) => e.name === selection.name) ?? null
       : null;
+
+  async function handleTrustProject() {
+    if (!cwd || trusting) return;
+    setTrusting(true);
+    try {
+      await trustProject(cwd);
+      await loadCfg();
+      await onReload();
+      onNotify(tr("已信任该项目；重启 RPC host 后项目配置才会被 pi 加载。"));
+    } catch (e) {
+      onError(e);
+    } finally {
+      setTrusting(false);
+    }
+  }
 
   async function removePackage(scope: ConfigScope, info: ManagePackageInfo) {
     const fs = fileFor(scope);
@@ -2555,8 +2572,18 @@ function PluginsPanel({ cwd, data, onNotify, onError, onReload, onDirtyChange }:
       </div>
       <div className="mg-banners">
         {cwd && data.trust !== true && (
-          <div className="set-banner warn">
-            {tr("项目尚未信任，项目级配置可能不会加载（可在 pi 内信任）。")}
+          <div className="set-banner warn set-trust-banner">
+            <span className="set-trust-text">
+              {tr("项目尚未信任，项目级配置可能不会加载（可在 pi 内信任）。")}
+            </span>
+            <button
+              type="button"
+              className="set-mini-btn"
+              disabled={trusting}
+              onClick={() => void handleTrustProject()}
+            >
+              {trusting ? tr("授权中…") : tr("信任此项目")}
+            </button>
           </div>
         )}
         {(cfg?.user.error || settingsError) && (

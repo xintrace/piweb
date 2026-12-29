@@ -13,6 +13,7 @@ import { createSkillInstaller } from "./server/skills-install.mjs";
 import { testMcpServerConfig } from "./server/mcp-test.mjs";
 import { parseKeybindingsInterrupt } from "./server/keybindings.mjs";
 import { runGit } from "./server/git.mjs";
+import { moveSessionFile } from "./server/session-move.mjs";
 import { DEFAULT_UPDATE_FEED, getVersions } from "./server/versions.mjs";
 import { createUpdater, defaultUpdateDir } from "./server/updater.mjs";
 import { markPiUnavailable, piUnavailableMessage, probePiStatus } from "./server/pi-status.mjs";
@@ -701,6 +702,15 @@ function pushSessionListToClients(list) {
     }
   }
 }
+async function refreshSessionListNow() {
+  if (listTimer) {
+    clearTimeout(listTimer);
+    listTimer = null;
+  }
+  const list = await listSessions();
+  pushSessionListToClients(list);
+}
+
 function broadcastSessionList() {
   if (listTimer) return;
   listTimer = setTimeout(async () => {
@@ -796,6 +806,113 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { ok: true, deleted, failed });
     } catch (e) {
       return json(res, 500, { error: String(e) });
+    }
+  }
+
+  // 移动会话到其他项目：更新 header.cwd 并把文件迁入目标目录的默认会话目录。
+  // 支持单个 id 或多个 ids（批量移动）；正在生成回复的会话拒绝移动，避免旧进程继续写入已迁走的文件。
+  if (path === "/api/sessions/move" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const rawTarget = String(body.cwd ?? "").trim();
+      if (!rawTarget) return json(res, 400, { error: "目标项目目录不能为空" });
+      let targetCwd = "";
+      try {
+        targetCwd = await normalizeCwd(rawTarget);
+      } catch {
+        return json(res, 400, { error: "目标目录不存在" });
+      }
+      const targetStat = await stat(targetCwd).catch(() => null);
+      if (!targetStat?.isDirectory()) return json(res, 400, { error: "目标目录不是文件夹" });
+
+      const rawIds = Array.isArray(body.ids) ? body.ids : body.id ? [body.id] : [];
+      const ids = [...new Set(rawIds.map((x) => String(x)).filter(Boolean))].slice(0, 200);
+      if (ids.length === 0) return json(res, 400, { error: "缺少会话 id" });
+
+      // 预先解析目标会话的当前位置，避免重复扫描全部目录
+      const wanted = new Set(ids);
+      const filesById = new Map();
+      const dirs = await readdir(SESSIONS_ROOT, { withFileTypes: true }).catch(() => []);
+      for (const d of dirs) {
+        if (!d.isDirectory() || filesById.size >= wanted.size) continue;
+        const dir = join(SESSIONS_ROOT, d.name);
+        const files = await readdir(dir).catch(() => []);
+        for (const f of files) {
+          if (!f.endsWith(".jsonl")) continue;
+          const full = join(dir, f);
+          let id = await readSessionHeaderId(full);
+          if (!id) {
+            try { id = (await parseSessionFile(full)).id; } catch {}
+          }
+          if (id && wanted.has(id)) filesById.set(id, full);
+        }
+      }
+
+      const root = await realpathSafe(SESSIONS_ROOT).catch(() => SESSIONS_ROOT);
+      const moved = [];
+      const failed = [];
+      for (const id of ids) {
+        const file = filesById.get(id);
+        if (!file) {
+          failed.push({ id, error: "会话不存在" });
+          continue;
+        }
+        try {
+          const target = await realpathSafe(file);
+          if (!isWithin(root, target) || !target.endsWith(".jsonl")) {
+            failed.push({ id, error: "会话路径无效" });
+            continue;
+          }
+          if (liveSessions.has(file) || liveSessions.has(target)) {
+            failed.push({ id, error: "会话正在运行，请稍后再移动" });
+            continue;
+          }
+          // 关闭占用旧会话文件的 RPC host（含 file / target 两种形态），防止继续往旧路径追加内容
+          for (const host of [...new Set(rpcHosts.values())]) {
+            if (
+              host.sessionFile === file || host.sessionFile === target ||
+              host.key === file || host.key === target
+            ) {
+              closeHost(host, "session_moved");
+            }
+          }
+          liveSessions.delete(file);
+          liveSessions.delete(target);
+          liveTurns.delete(file);
+          liveTurns.delete(target);
+          for (const key of liveQueues.keys()) {
+            if (key === file || key === target) liveQueues.delete(key);
+          }
+
+          const prevStat = await stat(target).catch(() => null);
+          const result = await moveSessionFile({ file: target, targetCwd, sessionsRoot: SESSIONS_ROOT });
+          const newTarget = await realpathSafe(result.file).catch(() => result.file);
+          // 清理旧解析缓存与全文搜索索引，并迁移首字/解码计时索引到新文件路径
+          dropCache(target);
+          dropCache(result.file);
+          searchIndex.delete(file);
+          searchIndex.delete(target);
+          for (const [k, v] of [...messageTimings.entries()]) {
+            if (k.startsWith(`${file}|`)) {
+              messageTimings.delete(k);
+              messageTimings.set(`${result.file}|${k.slice(file.length + 1)}`, v);
+            } else if (k.startsWith(`${target}|`)) {
+              messageTimings.delete(k);
+              messageTimings.set(`${newTarget}|${k.slice(target.length + 1)}`, v);
+            }
+          }
+          await restoreSessionMtime(result.file, prevStat);
+          moved.push({ id, file: result.file, cwd: result.cwd });
+        } catch (e) {
+          failed.push({ id, error: String(e?.message ?? e) });
+        }
+      }
+      if (moved.length > 0) {
+        await refreshSessionListNow();
+      }
+      return json(res, 200, { ok: failed.length === 0, cwd: targetCwd, moved, failed });
+    } catch (e) {
+      return json(res, 500, { error: String(e?.message ?? e) });
     }
   }
 
