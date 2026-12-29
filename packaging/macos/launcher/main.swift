@@ -704,12 +704,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     // MARK: - Node & shell
 
-    /// 从用户的登录 shell 读取 PATH，让 Homebrew、nvm、pi-node 里的 node/pi 都能被找到
+    /// 从用户的登录 shell 读取 PATH，让 Homebrew、nvm、pi-node 里的 node/pi 都能被找到。
+    /// 用标记包裹 `$PATH`，避免 oh-my-zsh 等 rc 文件的启动警告混进 stdout 污染 PATH
+    /// （污染项过长/含换行会让子进程 spawn 报 ENAMETOOLONG）。
     private func shellPath() -> String {
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         let process = Process()
         process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = ["-ilc", "printf '%s' \"$PATH\""]
+        let begin = "__PIWEB_PATH_BEGIN__"
+        let end = "__PIWEB_PATH_END__"
+        process.arguments = ["-ilc", "printf '\n\(begin)%s\(end)\n' \"$PATH\""]
         process.standardInput = FileHandle.nullDevice
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -727,8 +731,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             return ProcessInfo.processInfo.environment["PATH"] ?? ""
         }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let path = String(data: data, encoding: .utf8) ?? ""
-        return path.isEmpty ? (ProcessInfo.processInfo.environment["PATH"] ?? "") : path
+        let output = String(data: data, encoding: .utf8) ?? ""
+        var raw = output
+        if let beginRange = output.range(of: begin, options: .backwards),
+           let endRange = output.range(of: end, options: .backwards, range: beginRange.upperBound..<output.endIndex),
+           beginRange.upperBound <= endRange.lowerBound {
+            raw = String(output[beginRange.upperBound..<endRange.lowerBound])
+        }
+        let cleaned = sanitizePath(raw)
+        if !cleaned.isEmpty { return cleaned }
+        return sanitizePath(ProcessInfo.processInfo.environment["PATH"] ?? "")
+    }
+
+    /// 过滤掉含换行/控制字符、超长或路径组件超过文件系统限制的项
+    private func sanitizePath(_ raw: String) -> String {
+        var seen = Set<String>()
+        var result: [String] = []
+        for part in raw.split(separator: ":", omittingEmptySubsequences: false) {
+            var entry = String(part)
+            if entry.contains("\n") || entry.contains("\r") {
+                let lines = entry.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
+                entry = lines.last ?? ""
+            }
+            entry = entry.trimmingCharacters(in: .whitespaces)
+            if entry.isEmpty { continue }
+            if entry.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) { continue }
+            // 只接受绝对路径（POSIX 或 Windows 盘符），过滤警告文本残片与相对路径
+            let isAbsolute = entry.hasPrefix("/") || (entry.count >= 3 && entry.dropFirst().first == ":" && (entry.dropFirst(2).first == "/" || entry.dropFirst(2).first == "\\"))
+            if !isAbsolute { continue }
+            if entry.count > 4096 { continue }
+            let components = entry.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+            if components.contains(where: { $0.count > 255 }) { continue }
+            if seen.insert(entry).inserted { result.append(entry) }
+        }
+        return result.joined(separator: ":")
     }
 
     private func bundledNode() -> String? {

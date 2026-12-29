@@ -16,6 +16,7 @@ import { runGit } from "./server/git.mjs";
 import { DEFAULT_UPDATE_FEED, getVersions } from "./server/versions.mjs";
 import { createUpdater, defaultUpdateDir } from "./server/updater.mjs";
 import { markPiUnavailable, piUnavailableMessage, probePiStatus } from "./server/pi-status.mjs";
+import { sanitizePath } from "./server/path-env.mjs";
 import { listProjectFiles, rankProjectFiles } from "./server/project-files.mjs";
 import { revealPathInFileManager } from "./server/reveal.mjs";
 import { openPathWithDefaultApp } from "./server/system-open.mjs";
@@ -56,6 +57,10 @@ import {
 
 const SIDECHAT_READONLY_EXT = fileURLToPath(new URL("./server/sidechat-readonly-ext.mjs", import.meta.url));
 const PIWEB_BRANCH_EXT = fileURLToPath(new URL("./server/piweb-branch-ext.mjs", import.meta.url));
+
+// 桌面 App 从登录 shell 读取 PATH 时可能混入 rc 文件的警告文本，导致子进程 spawn 报 ENAMETOOLONG；
+// 启动时统一清洗，保证 pi / git / 语音等子进程都能正常启动
+process.env.PATH = sanitizePath(process.env.PATH);
 
 // 进程 cwd 可能已失效（例如被删除或应用目录被重新打包覆盖）：此时子进程 spawn 会因 getcwd 失败，
 // 启动时发现失效就切到用户主目录。realpathSync(".") 能探测到已删除/无父目录的 cwd。
