@@ -2188,6 +2188,8 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   transition: background .1s, color .1s;
 }
 .session-actions button:hover { background: var(--bg-selected); color: var(--text); }
+.session-actions button:disabled { opacity: .4; cursor: default; }
+.session-actions button:disabled:hover { background: transparent; color: var(--muted); }
 .session-actions button.session-delete:hover { background: var(--red-soft); color: var(--red); }
 .session-archive.unarchive { font-size: calc(13px * var(--ui-scale)); }
 .sb-archived-head svg { flex: none; }
@@ -2280,6 +2282,8 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .sb-bulk-bar { display: flex; align-items: center; gap: 4px; padding: 3px 6px; margin-top: 2px; }
 .sb-bulk-all { font-size: calc(11px * var(--ui-scale)); color: var(--muted); padding: 2px 5px; border-radius: 4px; }
 .sb-bulk-all:hover { background: var(--bg-hover); color: var(--text); }
+.sb-bulk-all:disabled { opacity: .4; cursor: default; }
+.sb-bulk-all:disabled:hover { background: transparent; color: var(--muted); }
 .sb-bulk-count { flex: 1; min-width: 0; font-size: calc(11px * var(--ui-scale)); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-bulk-delete {
   display: inline-flex; align-items: center; gap: 3px; flex: none;
@@ -2361,6 +2365,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .sb-bulk-delete:hover:not(:disabled) { background: var(--red-soft); }
 .sb-bulk-delete:disabled { opacity: .4; cursor: default; }
 .session-row.selectable .session-check { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
+.session-row.selectable .session-check:disabled { opacity: .5; cursor: default; }
 .session-check .checkbox {
   flex: none; width: 14px; height: 14px; border-radius: 3px;
   border: 1px solid var(--line-strong); background: var(--panel);

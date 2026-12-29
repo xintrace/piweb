@@ -734,8 +734,17 @@ const server = createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const id = String(body.id ?? "");
       if (!id) return json(res, 400, { error: "id required" });
-      if (body.archived) archivedIds.add(id);
-      else archivedIds.delete(id);
+      if (body.archived) {
+        // 进行中的会话（运行中）不允许归档，需等待完成或先停止
+        const source = await findSessionDetailSource(id);
+        if (source) {
+          const host = [...new Set(rpcHosts.values())].find((h) => h.sessionFile === source.file);
+          if (liveSessions.has(source.file) || host?.running) {
+            return json(res, 409, { error: "会话正在进行中，无法归档" });
+          }
+        }
+        archivedIds.add(id);
+      } else archivedIds.delete(id);
       await saveArchivedIds();
       broadcastSessionList();
       return json(res, 200, { ok: true, archived: archivedIds.has(id) });

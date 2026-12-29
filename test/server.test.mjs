@@ -76,6 +76,10 @@ test("server: 安全校验、ETag 与崩溃兜底", async (t) => {
       '    else { curModel = { provider: cmd.provider, id: cmd.modelId }; out.data = curModel; }',
       '  } else if (cmd.type === "set_thinking_level") {',
       '    curThinking = cmd.level;',
+      '  } else if (cmd.type === "prompt") {',
+      '    process.stdout.write(JSON.stringify({ type: "agent_start" }) + "\\n");',
+      '  } else if (cmd.type === "abort") {',
+      '    process.stdout.write(JSON.stringify({ type: "agent_end" }) + "\\n");',
       '  }',
       '  process.stdout.write(JSON.stringify(out) + "\\n");',
       '});',
@@ -189,6 +193,58 @@ test("server: 安全校验、ETag 与崩溃兜底", async (t) => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.archived, true);
+  });
+
+  await t.test("进行中的会话拒绝归档，停止后可归档", async () => {
+    const runningFile = join(projectDir, "2026-12-24T00-00-02-000Z_testrunning.jsonl");
+    await writeFile(runningFile, `${JSON.stringify({ type: "session", id: "test-session-running", cwd: "/tmp" })}\n`);
+    const waitRunning = async (expected) => {
+      for (let i = 0; i < 60; i += 1) {
+        const list = await fetch(`${BASE}/api/sessions`).then((r) => r.json());
+        if (Boolean(list.find((s) => s.id === "test-session-running")?.running) === expected) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return false;
+    };
+    const promptRes = await fetch(`${BASE}/api/rpc/command`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: BASE },
+      body: JSON.stringify({
+        cwd: projectDir,
+        sessionFile: runningFile,
+        command: { id: "prompt-running", type: "prompt", message: "hi" },
+      }),
+    });
+    assert.equal(promptRes.status, 200);
+    assert.ok(await waitRunning(true), "prompt 后会话应处于运行中");
+
+    const rejected = await fetch(`${BASE}/api/sessions/archive`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: BASE },
+      body: JSON.stringify({ id: "test-session-running", archived: true }),
+    });
+    assert.equal(rejected.status, 409);
+    assert.match(String((await rejected.json()).error), /正在进行中/);
+
+    const abortRes = await fetch(`${BASE}/api/rpc/command`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: BASE },
+      body: JSON.stringify({
+        cwd: projectDir,
+        sessionFile: runningFile,
+        command: { id: "abort-running", type: "abort" },
+      }),
+    });
+    assert.equal(abortRes.status, 200);
+    assert.ok(await waitRunning(false), "abort 后会话应停止运行");
+
+    const allowed = await fetch(`${BASE}/api/sessions/archive`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: BASE },
+      body: JSON.stringify({ id: "test-session-running", archived: true }),
+    });
+    assert.equal(allowed.status, 200);
+    assert.equal((await allowed.json()).archived, true);
   });
 
   await t.test("删除会话支持未归档会话（项目批量删除）", async () => {

@@ -523,9 +523,13 @@ export function Sidebar({
   const bulkProjectSessions = bulkProject
     ? activeSessions.filter((s) => (s.cwd ?? s.file) === bulkProject && matches(s))
     : [];
+  // 进行中的会话（运行中/等待输入）不允许归档
+  const sessionInProgress = (s: SessionSummary) => Boolean(s.running || s.needsInput);
+  const bulkSelectable = bulkProjectSessions.filter((s) => !sessionInProgress(s));
   const bulkSelected = bulkProjectSessions.filter((s) => bulkSelectedIds.has(s.id));
+  const bulkArchivable = bulkSelected.filter((s) => !sessionInProgress(s));
   const allBulkSelected =
-    bulkProjectSessions.length > 0 && bulkProjectSessions.every((s) => bulkSelectedIds.has(s.id));
+    bulkSelectable.length > 0 && bulkSelectable.every((s) => bulkSelectedIds.has(s.id));
 
   function enterBulkProject(cwd: string) {
     exitSelectMode();
@@ -546,6 +550,8 @@ export function Sidebar({
   }
 
   function toggleBulkSelect(id: string) {
+    const target = bulkProjectSessions.find((s) => s.id === id);
+    if (target && sessionInProgress(target)) return;
     setBulkSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -558,9 +564,9 @@ export function Sidebar({
     setBulkSelectedIds((prev) => {
       const next = new Set(prev);
       if (allBulkSelected) {
-        for (const s of bulkProjectSessions) next.delete(s.id);
+        for (const s of bulkSelectable) next.delete(s.id);
       } else {
-        for (const s of bulkProjectSessions) next.add(s.id);
+        for (const s of bulkSelectable) next.add(s.id);
       }
       return next;
     });
@@ -688,8 +694,10 @@ export function Sidebar({
   function renderSessionRow(s: SessionSummary, inArchived: boolean) {
     const isActive = s.id === activeId;
     const inBulkProject = !inArchived && bulkProject === (s.cwd ?? s.file);
+    const archiveBlocked = !inArchived && sessionInProgress(s);
     if ((inArchived && selectMode) || inBulkProject) {
       const checked = inArchived ? selectedIds.has(s.id) : bulkSelectedIds.has(s.id);
+      const selectDisabled = !inArchived && sessionInProgress(s);
       return (
         <div
           key={s.id}
@@ -701,7 +709,8 @@ export function Sidebar({
             className="session session-check"
             role="checkbox"
             aria-checked={checked}
-            title={s.cwd ?? ""}
+            disabled={selectDisabled}
+            title={selectDisabled ? tr("会话正在进行中，无法归档") : (s.cwd ?? "")}
             onClick={() => (inArchived ? toggleSelect(s.id) : toggleBulkSelect(s.id))}
           >
             <span className={`checkbox${checked ? " checked" : ""}`}>
@@ -768,7 +777,14 @@ export function Sidebar({
           <button
             type="button"
             className={`session-archive ${inArchived ? "unarchive" : ""}`}
-            title={inArchived ? tr("取消归档（恢复到我项目列表）") : tr("归档会话（移入下方「已归档」，不删除会话文件）")}
+            disabled={archiveBlocked}
+            title={
+              archiveBlocked
+                ? tr("会话正在进行中，无法归档")
+                : inArchived
+                  ? tr("取消归档（恢复到我项目列表）")
+                  : tr("归档会话（移入下方「已归档」，不删除会话文件）")
+            }
             aria-label={inArchived ? tr("恢复 {name}", { name: s.name }) : tr("归档 {name}", { name: s.name })}
             onClick={(e) => {
               e.stopPropagation();
@@ -1025,7 +1041,7 @@ export function Sidebar({
               </div>
               {bulkMode && (
                 <div className="sb-bulk-bar">
-                  <button type="button" className="sb-bulk-all" onClick={toggleBulkSelectAll}>
+                  <button type="button" className="sb-bulk-all" disabled={bulkSelectable.length === 0} onClick={toggleBulkSelectAll}>
                     {allBulkSelected ? tr("取消全选") : tr("全选")}
                   </button>
                   <span className="sb-bulk-count">
@@ -1034,9 +1050,10 @@ export function Sidebar({
                   <button
                     type="button"
                     className="sb-bulk-archive"
-                    disabled={bulkSelected.length === 0}
+                    disabled={bulkArchivable.length === 0}
+                    title={bulkSelected.length > bulkArchivable.length ? tr("已选会话中包含进行中的会话，无法归档") : undefined}
                     onClick={() => {
-                      const list = bulkSelected;
+                      const list = bulkArchivable;
                       if (list.length === 0) return;
                       exitBulkProject();
                       onArchiveSessions(list);
@@ -1311,6 +1328,7 @@ export function Sidebar({
       {projectMenu && (() => {
         const cwd = projectMenu.cwd;
         const projectSessions = activeSessions.filter((s) => (s.cwd ?? s.file) === cwd);
+        const projectArchivable = projectSessions.filter((s) => !sessionInProgress(s));
         const projectArchivedCount = archivedSessions.filter((s) => (s.cwd ?? s.file) === cwd).length;
         return (
         <div className="menu-backdrop">
@@ -1426,15 +1444,16 @@ export function Sidebar({
               type="button"
               className="ctx-menu-item"
               role="menuitem"
-              disabled={projectSessions.length === 0}
+              disabled={projectArchivable.length === 0}
+              title={projectSessions.length > projectArchivable.length ? tr("进行中的会话无法归档，已自动跳过") : undefined}
               onClick={() => {
                 closeProjectMenu();
-                onArchiveSessions(projectSessions);
+                onArchiveSessions(projectArchivable);
               }}
             >
               <ArchiveIcon size={14} />
               {tr("归档全部会话")}
-              <span className="ctx-menu-count">{projectSessions.length}</span>
+              <span className="ctx-menu-count">{projectArchivable.length}</span>
             </button>
             {projectArchivedCount > 0 && (
               <button
@@ -1629,6 +1648,8 @@ export function Sidebar({
               type="button"
               className="ctx-menu-item"
               role="menuitem"
+              disabled={!menu.s.archived && sessionInProgress(menu.s)}
+              title={!menu.s.archived && sessionInProgress(menu.s) ? tr("会话正在进行中，无法归档") : undefined}
               onClick={() => {
                 const s = menu.s;
                 closeMenu();

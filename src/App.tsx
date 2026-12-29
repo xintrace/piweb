@@ -571,6 +571,8 @@ export function App() {
   const activeDraft = isDraftId(activeId) ? (drafts.find((d) => d.id === activeId) ?? null) : null;
   const current = activeDraft ?? sessions.find((s) => s.id === activeId) ?? optimisticSessions.find((s) => s.id === activeId) ?? null;
   activeRef.current = current;
+  // 当前打开的会话是否处于归档状态（含本地乐观覆盖）：归档会话只能查看历史，恢复后才能继续对话
+  const currentArchived = Boolean(current && (archivedOverrides[current.id] ?? current.archived));
 
   // ===== 会话浏览历史（侧边栏顶部后退/前进按钮） =====
   const navHistoryRef = useRef<string[]>([]);
@@ -1727,8 +1729,20 @@ export function App() {
   }
 
   function archiveSessions(items: SessionSummary[]) {
-    const targets = items.filter((s) => !(archivedOverrides[s.id] ?? s.archived));
-    if (targets.length === 0) return;
+    const pending = items.filter((s) => !(archivedOverrides[s.id] ?? s.archived));
+    // 进行中的对话（服务端运行中/等待输入，或当前会话正在流式输出、执行命令、压缩上下文）不允许归档
+    const inProgress = (s: SessionSummary) =>
+      Boolean(s.running || s.needsInput) ||
+      (activeRef.current?.id === s.id && (streaming || pendingSend || Boolean(bashRun) || compacting));
+    const targets = pending.filter((s) => !inProgress(s));
+    const skipped = pending.filter((s) => inProgress(s));
+    if (targets.length === 0) {
+      if (skipped.length > 0) notify(tr("进行中的会话无法归档，请等待完成或停止后再试"), "warning");
+      return;
+    }
+    if (skipped.length > 0) {
+      notify(tr("已跳过 {n} 个进行中的会话", { n: skipped.length }), "warning");
+    }
     const ids = targets.map((s) => s.id);
     const idSet = new Set(ids);
     setArchivedLocal(ids, true);
@@ -2844,6 +2858,11 @@ export function App() {
     const activeCur = activeRef.current;
     if (!activeCur?.cwd) return;
     const cur: SessionSummary & { cwd: string } = activeCur as SessionSummary & { cwd: string };
+    // 归档会话必须先恢复才能继续对话（含 ! 命令、斜杠命令与编辑重发）
+    if (archivedOverrides[cur.id] ?? cur.archived) {
+      notify(tr("已归档的会话需先恢复后才能继续对话"), "warning");
+      return;
+    }
     const t = text.trim();
 
     // ! 前缀直接走 pi 的 bash（不进模型）
@@ -3867,8 +3886,8 @@ export function App() {
             pendingOutgoing={visibleOutgoing}
             lastPersisted={lastPersisted}
             persistedToolIds={persistedToolIds}
-            onFork={!onDraft ? (id) => startEditResend(id) : undefined}
-            onBranchAt={!onDraft ? (id) => void branchAtEntry(id) : undefined}
+            onFork={!onDraft && !currentArchived ? (id) => startEditResend(id) : undefined}
+            onBranchAt={!onDraft && !currentArchived ? (id) => void branchAtEntry(id) : undefined}
             sessionFile={current?.file ?? null}
             onLabelsChanged={() => setReloadTick((v) => v + 1)}
             pinSignal={pinSignal}
@@ -3879,7 +3898,7 @@ export function App() {
             viewingHistory={viewingHistory}
             labels={detail?.labels}
             cwd={current?.cwd ?? null}
-            onQuote={quoteToInput}
+            onQuote={currentArchived ? undefined : quoteToInput}
             jumpTarget={activeJumpTarget}
             autoCollapse={autoCollapse}
             onOpenFile={(path, line, endLine) => {
@@ -3926,8 +3945,14 @@ export function App() {
           onEditQueue={queueEditItem}
           onRemoveQueue={queueRemoveItem}
           onMoveQueue={queueMoveItem}
-          disabled={!current || viewingHistory}
-          disabledPlaceholder={viewingHistory ? tr("正在查看历史分支（只读），回到当前分支后可继续输入") : undefined}
+          disabled={!current || viewingHistory || currentArchived}
+          disabledPlaceholder={
+            viewingHistory
+              ? tr("正在查看历史分支（只读），回到当前分支后可继续输入")
+              : currentArchived
+                ? tr("已归档的会话需先恢复后才能继续对话")
+                : undefined
+          }
           running={streaming || pendingSend || Boolean(bashRun)}
           queue={queue}
           queueMode={queueMode}
@@ -3967,6 +3992,14 @@ export function App() {
                   <span>{tr("编辑重发：发送后将从这条消息分叉并在新分支继续")}</span>
                   <button type="button" className="btn" onClick={cancelEditResend}>
                     {tr("取消编辑")}
+                  </button>
+                </div>
+              )}
+              {current && currentArchived && !viewingHistory && (
+                <div className="edit-resend-bar archive-lock-bar" role="status">
+                  <span>{tr("此会话已归档，恢复后才能继续对话")}</span>
+                  <button type="button" className="btn" onClick={() => unarchiveSessions([current.id])}>
+                    {tr("恢复会话")}
                   </button>
                 </div>
               )}
