@@ -360,11 +360,9 @@ function AgentsPanel({ cwd, data, onNotify, onError, onReload, onDirtyChange }: 
   };
   const projectDefaults = readScopeDefaults(cfg?.project);
   const inheritedDefaults = projectDefaults !== undefined ? projectDefaults : (readScopeDefaults(cfg?.user) ?? []);
-  // 子代理扩展默认不使用：只有显式配置了继承的默认扩展时才算继承
+  // 未声明该字段即为继承默认；即使全局默认扩展为空，「继承默认」也应可选中
   const extMode: "inherit" | "none" | "custom" = !hasExtField
-    ? inheritedDefaults.length > 0
-      ? "inherit"
-      : "none"
+    ? "inherit"
     : selectedExts.length > 0 || customEmpty
       ? "custom"
       : "none";
@@ -530,8 +528,7 @@ function AgentsPanel({ cwd, data, onNotify, onError, onReload, onDirtyChange }: 
           <button
             type="button"
             className={extMode === "inherit" ? "on" : ""}
-            disabled={busy || readOnly || inheritedDefaults.length === 0}
-            title={inheritedDefaults.length === 0 ? tr("当前没有配置全局默认扩展") : undefined}
+            disabled={busy || readOnly}
             onClick={() => setExtMode("inherit")}
           >
             {tr("继承默认")}
@@ -559,7 +556,9 @@ function AgentsPanel({ cwd, data, onNotify, onError, onReload, onDirtyChange }: 
       {extMode === "inherit" ? (
         <>
           <span className="mg-muted">
-            {tr("继承全局默认（{n} 个）", { n: inheritedDefaults.length })}
+            {inheritedDefaults.length > 0
+              ? tr("继承全局默认（{n} 个）", { n: inheritedDefaults.length })
+              : tr("当前没有配置全局默认扩展，继承后等同于不使用扩展")}
           </span>
           {inheritedDefaults.length > 0 && (
             <div className="mg-ext-list mg-ext-readonly">

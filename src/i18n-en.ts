@@ -1401,6 +1401,7 @@ export const EN: Record<string, string> = {
   "移除不可用工具": "Remove unavailable tools",
   "这些工具未由内置工具或已启用扩展提供；保留会导致子代理启动失败。": "These tools are not provided by builtin tools or by any enabled extension; keeping them makes subagents fail at startup.",
   "当前没有配置全局默认扩展": "No global default extensions are configured",
+  "当前没有配置全局默认扩展，继承后等同于不使用扩展": "No global default extensions are configured; inheriting behaves like no extensions",
   "默认不使用子代理扩展；在此选择的扩展只对未单独配置扩展的子代理生效。": "Subagent extensions are off by default; extensions selected here apply only to subagents without their own selection.",
   "该工具在当前环境中不可用，点击移除": "This tool is unavailable in the current environment; click to remove.",
 "包内置，只读。": "Bundled with package; read-only.",
