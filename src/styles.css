@@ -345,7 +345,7 @@ button:focus-visible, textarea:focus-visible {
 .session-pager { display: flex; align-items: center; gap: 4px; padding: 2px 8px 4px calc(var(--sb-session-indent) - 6px); }
 .session-pager-btn {
   padding: 2px 6px; border-radius: 4px;
-  font-size: calc(13px * var(--ui-scale)); color: var(--text);
+  font-size: calc(13px * var(--ui-scale)); color: var(--muted);
 }
 .session-pager-btn:hover { background: var(--bg-hover); color: var(--text); }
 .session .mark {
