@@ -1704,7 +1704,7 @@ export function ChatThread({
     return () => cancelAnimationFrame(raf);
   }, [pinSignal]);
 
-  // 长会话窗口化：默认只渲染末尾 INITIAL_WINDOW 条；展开更早消息时一次回退到上一个用户消息并滚动到该处
+  // 长会话窗口化：默认只渲染末尾 INITIAL_WINDOW 条；展开更早消息时一次回退一批并滚动到新窗口起点
   const windowKey = `${sessionId ?? ""}:${viewLeaf ?? ""}`;
   const [winState, setWinState] = useState<{ key: string; start: number; auto: boolean }>(() => ({
     key: windowKey,
