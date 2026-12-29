@@ -29,6 +29,7 @@ import {
   branchSessionAt,
   moveSessionsToProject,
   fsStat,
+  fetchSessionImageAsAttachment,
   openInSystem,
   revealInFinder,
   uploadFile,
@@ -75,6 +76,7 @@ import {
   isDraftId,
   migrateAttachmentMap,
   moveQueueEntry,
+  messageImageRefs,
   partialResultText,
   queuedOutgoingIds,
   reconcileQueue,
@@ -562,6 +564,8 @@ export function App() {
   const [editCut, setEditCut] = useState<{ sessionId: string; entryId: string } | null>(null);
   // 已确认注入了 piweb:branch 扩展的 host（按 sessionFile 缓存）
   const branchCapableRef = useRef<Set<string>>(new Set());
+  // 编辑重发令牌：连续点击多条消息时，丢弃过期的图片拉取结果，避免串图
+  const editFillTokenRef = useRef(0);
 
   draftsRef.current = drafts;
   const activeDraft = isDraftId(activeId) ? (drafts.find((d) => d.id === activeId) ?? null) : null;
@@ -2448,7 +2452,7 @@ export function App() {
     return null;
   }
 
-  // 点击「编辑重发」：只把原文回填到当前会话的输入框，不立即分叉/切换会话，
+  // 点击「编辑重发」：只把原文回填到当前会话的输入框（含历史图片），不立即分叉/切换会话，
   // 等用户修改后真正发送时才在原会话树内从该条消息之前另起分支，发送前消息流保持原样
   function startEditResend(entryId: string) {
     const cur = activeRef.current;
@@ -2479,10 +2483,45 @@ export function App() {
     setInput(editRest, cur.id);
     setQuotesFor(cur.id, editQuotes.map((text, i) => ({ id: `q-edit-${Date.now()}-${i}`, text })));
     setFocusTick((v) => v + 1);
+    // 历史图片块在会话详情里只有读取地址（无 base64），需要异步取回字节再回填到输入框，
+    // 否则编辑重发会丢掉图片。先清掉上次编辑重发注入的图片，保留用户自己贴的图。
+    setImagesFor(cur.id, (prev) => prev.filter((i) => !i.id.startsWith("img-edit-")));
+    const fillToken = ++editFillTokenRef.current;
+    const imageRefs = msg?.role === "user" ? messageImageRefs(msg.content) : [];
+    if (imageRefs.length === 0) return;
+    void (async () => {
+      const fetched: AttachedImage[] = [];
+      for (let i = 0; i < imageRefs.length; i += 1) {
+        const ref = imageRefs[i]!;
+        try {
+          const img = await fetchSessionImageAsAttachment(ref.src, ref.mimeType);
+          const subtype = (img.mimeType.split("/")[1] || "png").replace(/\+.*$/, "");
+          fetched.push({
+            id: `img-edit-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+            name: `image.${subtype}`,
+            dataUrl: img.dataUrl,
+            base64: img.base64,
+            mimeType: img.mimeType,
+          });
+        } catch {
+          // 单张拉取失败不阻断其余图片回填
+        }
+      }
+      // 期间用户可能取消编辑/切会话/重新点了别的消息，或自己贴了新图：放弃回填
+      const latest = pendingEditRef.current;
+      if (fillToken !== editFillTokenRef.current || latest?.sessionId !== cur.id || latest.entryId !== entryId) return;
+      if (fetched.length === 0) return;
+      setImagesFor(cur.id, (prev) => {
+        if (prev.length > 0) return prev;
+        return fetched.slice(0, 5);
+      });
+    })();
   }
 
   function dismissPendingEdit(sessionId: string) {
     if (pendingEditRef.current?.sessionId !== sessionId) return;
+    // 取消/发送后使尚在进行的图片回填失效
+    editFillTokenRef.current += 1;
     pendingEditRef.current = null;
     setPendingEdit(null);
   }
@@ -2490,10 +2529,13 @@ export function App() {
   function cancelEditResend() {
     const pe = pendingEditRef.current;
     if (!pe) return;
+    editFillTokenRef.current += 1;
     pendingEditRef.current = null;
     setPendingEdit(null);
     setInput("", pe.sessionId);
     setQuotesFor(pe.sessionId, []);
+    // 连同编辑重发回填的图片一起清掉，用户自己贴的图不动
+    setImagesFor(pe.sessionId, (prev) => prev.filter((i) => !i.id.startsWith("img-edit-")));
   }
 
   // 分叉/克隆出的新会话文件只复制到分叉点的历史，用户在分叉点之后切换的模型与思考强度不会随之带入；

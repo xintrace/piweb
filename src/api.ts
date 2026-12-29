@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RemoteDeviceItem, RemoteOrgMember, RemoteSnapshot, SessionDetail, SessionSummary, WatchInfoPayload, WatchLinkItem } from "./types";
 import { translateServerError } from "./i18n";
 import { applySessionDelta, type SessionDelta } from "./sessionListDelta";
+import { bytesToBase64 } from "./appHelpers";
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: "no-store" });
@@ -601,6 +602,22 @@ export async function rpcQueueMessage(
   const command: Record<string, unknown> = { id: `queue-${Date.now()}`, type: "prompt", message, streamingBehavior };
   if (images && images.length > 0) command.images = toRpcImages(images);
   return rpcCommand(cwd, sessionFile, command);
+}
+
+/**
+ * 取回会话历史图片的原始字节并转成输入框附件格式（编辑重发回填用）：
+ * 会话详情接口只提供读取地址不携带 base64，必须按 src 再拉一次才能重新发送。
+ */
+export async function fetchSessionImageAsAttachment(
+  src: string,
+  mimeTypeHint?: string,
+): Promise<{ base64: string; mimeType: string; dataUrl: string }> {
+  const res = await fetch(src, { cache: "force-cache" });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  const blob = await res.blob();
+  const mimeType = mimeTypeHint || blob.type || "image/png";
+  const base64 = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+  return { base64, mimeType, dataUrl: `data:${mimeType};base64,${base64}` };
 }
 
 function toRpcImages(images: readonly { base64: string; mimeType: string }[]) {

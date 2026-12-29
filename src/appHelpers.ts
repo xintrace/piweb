@@ -1,6 +1,26 @@
 /** App 内的纯工具函数与常量（与组件状态无关，便于单测与复用）。 */
 
+import type { RawBlock } from "./types";
+
 export const DRAFT_PREFIX = "draft:";
+
+/** 把二进制数据编码为标准 base64（分块拼接，避免大图触发参数栈溢出） */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** 提取用户消息里的历史图片块；会话详情已去掉 base64，只保留独立接口的读取地址 src */
+export function messageImageRefs(content: string | RawBlock[] | undefined): { src: string; mimeType?: string }[] {
+  if (!Array.isArray(content)) return [];
+  return content
+    .filter((b): b is RawBlock & { src: string } => Boolean(b && b.type === "image" && typeof b.src === "string"))
+    .map((b) => ({ src: b.src, ...(b.mimeType ? { mimeType: b.mimeType } : {}) }));
+}
 
 /** 是否触屏/粗指针设备：用于避免弹层搜索框自动聚焦时主动弹出软键盘 */
 export function isCoarsePointer(): boolean {
