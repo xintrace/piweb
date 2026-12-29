@@ -53,6 +53,7 @@ import {
   clampFontSize,
   clampTerminalFontSize,
   clampUiFontSize,
+  uiFontScale,
   readThemePreference,
   THEME_META,
   type StationPrefsPatch,
@@ -95,6 +96,8 @@ interface SettingsDialogProps {
   initialTab?: Tab;
   /** 手机端独立页面模式：全屏铺满、无遮罩，不再以弹窗呈现 */
   page?: boolean;
+  /** 桌面 app 模式：版本检测（版本与更新分组）只在 app 端显示 */
+  desktop?: boolean;
   /** 切换页签时通知父组件（用于同步 URL） */
   onTabChange?: (tab: Tab) => void;
   onApplyStation: (patch: StationPrefsPatch) => void;
@@ -536,6 +539,7 @@ export function SettingsDialog({
   doneSound,
   initialTab,
   page = false,
+  desktop = false,
   onTabChange,
   onApplyStation,
   onClose,
@@ -1256,7 +1260,7 @@ export function SettingsDialog({
   function renderStationFields() {
     return (
       <>
-        <div className="set-fields">
+        <div className="set-fields set-fields-station">
           <div className="set-field free theme-field">
             <div className="set-field-head">
               <span className="set-field-label">{tr("外观主题")}</span>
@@ -1312,122 +1316,70 @@ export function SettingsDialog({
               </div>
             </div>
           </div>
-          <div className="set-field">
-            <div className="set-field-head">
-              <span className="set-field-label">{tr("界面字号")}</span>
-              <HintDot text={tr("整体缩放侧栏、工具栏、设置等界面文字（12–18px）；聊天正文与终端由各自字号单独控制。")} />
-            </div>
-            <div className="set-field-control set-range-control">
-              <input
-                type="range"
-                min={UI_FONT_SIZE_MIN}
-                max={UI_FONT_SIZE_MAX}
-                step={1}
-                value={uiFontSize}
-                onChange={(e) => {
-                  onApplyStation({ uiFontSize: clampUiFontSize(Number(e.target.value)) });
-                  setStationMsg(null);
-                }}
-                aria-label={tr("界面字号")}
-              />
-              <output className="set-range-value">{uiFontSize}px</output>
-              <button
-                type="button"
-                className="set-mini-btn"
-                disabled={uiFontSize === UI_FONT_SIZE_DEFAULT}
-                onClick={() => onApplyStation({ uiFontSize: UI_FONT_SIZE_DEFAULT })}
-              >
-                {tr("重置")}
-              </button>
-            </div>
-          </div>
-          <div className="set-field">
-            <div className="set-field-head">
-              <span className="set-field-label">{tr("正文字号")}</span>
-              <HintDot text={tr("调整消息正文 Markdown 与聊天气泡字号（12–20px）。")} />
-            </div>
-            <div className="set-field-control set-range-control">
-              <input
-                type="range"
-                min={FONT_SIZE_MIN}
-                max={FONT_SIZE_MAX}
-                step={1}
-                value={fontSize}
-                onChange={(e) => {
-                  onApplyStation({ fontSize: clampFontSize(Number(e.target.value)) });
-                  setStationMsg(null);
-                }}
-                aria-label={tr("正文字号")}
-              />
-              <output className="set-range-value">{fontSize}px</output>
-              <button
-                type="button"
-                className="set-mini-btn"
-                disabled={fontSize === FONT_SIZE_DEFAULT}
-                onClick={() => onApplyStation({ fontSize: FONT_SIZE_DEFAULT })}
-              >
-                {tr("重置")}
-              </button>
-            </div>
-          </div>
-          <div className="set-field">
-            <div className="set-field-head">
-              <span className="set-field-label">{tr("终端字号")}</span>
-              <HintDot text={tr("调整终端文字大小（10–20px），修改后终端会自动重排。")} />
-            </div>
-            <div className="set-field-control set-range-control">
-              <input
-                type="range"
-                min={TERMINAL_FONT_SIZE_MIN}
-                max={TERMINAL_FONT_SIZE_MAX}
-                step={1}
-                value={terminalFontSize}
-                onChange={(e) => {
-                  onApplyStation({ terminalFontSize: clampTerminalFontSize(Number(e.target.value)) });
-                  setStationMsg(null);
-                }}
-                aria-label={tr("终端字号")}
-              />
-              <output className="set-range-value">{terminalFontSize}px</output>
-              <button
-                type="button"
-                className="set-mini-btn"
-                disabled={terminalFontSize === TERMINAL_FONT_SIZE_DEFAULT}
-                onClick={() => onApplyStation({ terminalFontSize: TERMINAL_FONT_SIZE_DEFAULT })}
-              >
-                {tr("重置")}
-              </button>
-            </div>
-          </div>
-          <div className="set-field">
-            <div className="set-field-head">
-              <span className="set-field-label">{tr("内容最大宽度")}</span>
-              <HintDot text={tr("调整消息流与输入框列的最大宽度（720–1440px）。")} />
-            </div>
-            <div className="set-field-control set-range-control">
-              <input
-                type="range"
-                min={CHAT_WIDTH_MIN}
-                max={CHAT_WIDTH_MAX}
-                step={20}
-                value={chatWidth}
-                onChange={(e) => {
-                  onApplyStation({ chatWidth: clampChatWidth(Number(e.target.value)) });
-                  setStationMsg(null);
-                }}
-                aria-label={tr("内容最大宽度")}
-              />
-              <output className="set-range-value">{chatWidth}px</output>
-              <button
-                type="button"
-                className="set-mini-btn"
-                disabled={chatWidth === CHAT_WIDTH_DEFAULT}
-                onClick={() => onApplyStation({ chatWidth: CHAT_WIDTH_DEFAULT })}
-              >
-                {tr("重置")}
-              </button>
-            </div>
-          </div>
+          <RangeSetting
+            label="界面字号"
+            hint="整体缩放侧栏、工具栏、设置等界面文字（12–18px）；聊天正文与终端由各自字号单独控制。"
+            min={UI_FONT_SIZE_MIN}
+            max={UI_FONT_SIZE_MAX}
+            step={1}
+            value={uiFontSize}
+            defaultValue={UI_FONT_SIZE_DEFAULT}
+            preview={(next) => {
+              document.documentElement.style.setProperty("--ui-scale", String(uiFontScale(next)));
+            }}
+            onCommit={(next) => {
+              onApplyStation({ uiFontSize: clampUiFontSize(next) });
+              setStationMsg(null);
+            }}
+          />
+          <RangeSetting
+            label="正文字号"
+            hint="调整消息正文 Markdown 与聊天气泡字号（12–20px）。"
+            min={FONT_SIZE_MIN}
+            max={FONT_SIZE_MAX}
+            step={1}
+            value={fontSize}
+            defaultValue={FONT_SIZE_DEFAULT}
+            preview={(next) => {
+              document.documentElement.style.setProperty("--chat-font-size", `${next}px`);
+            }}
+            onCommit={(next) => {
+              onApplyStation({ fontSize: clampFontSize(next) });
+              setStationMsg(null);
+            }}
+          />
+          <RangeSetting
+            label="终端字号"
+            hint="调整终端文字大小（10–20px），修改后终端会自动重排。"
+            min={TERMINAL_FONT_SIZE_MIN}
+            max={TERMINAL_FONT_SIZE_MAX}
+            step={1}
+            value={terminalFontSize}
+            defaultValue={TERMINAL_FONT_SIZE_DEFAULT}
+            preview={(next) => {
+              window.dispatchEvent(new CustomEvent("piweb:terminal-font-preview", { detail: { fontSize: next } }));
+            }}
+            onCommit={(next) => {
+              onApplyStation({ terminalFontSize: clampTerminalFontSize(next) });
+              setStationMsg(null);
+            }}
+          />
+          <RangeSetting
+            label="内容最大宽度"
+            hint="调整消息流与输入框列的最大宽度（720–1440px）。"
+            min={CHAT_WIDTH_MIN}
+            max={CHAT_WIDTH_MAX}
+            step={20}
+            value={chatWidth}
+            defaultValue={CHAT_WIDTH_DEFAULT}
+            preview={(next) => {
+              document.documentElement.style.setProperty("--chat-max-width", `${next}px`);
+            }}
+            onCommit={(next) => {
+              onApplyStation({ chatWidth: clampChatWidth(next) });
+              setStationMsg(null);
+            }}
+          />
           <div className="set-field">
             <div className="set-field-head">
               <span className="set-field-label">{tr("界面语言")}</span>
@@ -1587,7 +1539,7 @@ export function SettingsDialog({
     );
   }
 
-  // 键盘快捷键放在常规页最底部
+  // 键盘快捷键放在常规页底部，版本与更新紧随其后
   function renderShortcuts() {
     const shortcutsOpen = advancedOpen.shortcuts ?? false;
     return (
@@ -1621,21 +1573,6 @@ export function SettingsDialog({
           {renderGroupHead("sec-station", "界面", stationOpen)}
           {stationOpen && renderStationFields()}
         </div>
-        <div className="set-group">
-          {renderGroupHead("sec-version", "版本与更新", advancedOpen["sec-version"] ?? true)}
-          {(advancedOpen["sec-version"] ?? true) && (
-            <div className="set-version-block">
-              <VersionStatus checkSignal={versionCheckTick} listenShellCheck={false} />
-              <button
-                type="button"
-                className="set-mini-btn"
-                onClick={() => setVersionCheckTick((v) => v + 1)}
-              >
-                {tr("检查更新")}
-              </button>
-            </div>
-          )}
-        </div>
         {loading && !data ? (
           <div className="set-empty">{tr("加载中…")}</div>
         ) : data ? (
@@ -1667,6 +1604,24 @@ export function SettingsDialog({
           <div className="set-empty">{tr("配置加载失败")}</div>
         )}
         {renderShortcuts()}
+        {/* 版本与更新放在常规页最底部，且只在桌面 app 端显示 */}
+        {desktop && (
+          <div className="set-group">
+            {renderGroupHead("sec-version", "版本与更新", advancedOpen["sec-version"] ?? true)}
+            {(advancedOpen["sec-version"] ?? true) && (
+              <div className="set-version-block">
+                <VersionStatus checkSignal={versionCheckTick} listenShellCheck={false} />
+                <button
+                  type="button"
+                  className="set-mini-btn"
+                  onClick={() => setVersionCheckTick((v) => v + 1)}
+                >
+                  {tr("检查更新")}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </>
     );
   }
@@ -1965,6 +1920,152 @@ export function SettingsDialog({
         )}
       </div>
     </div>
+    </div>
+  );
+}
+
+interface RangeSettingProps {
+  label: string;
+  hint: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  defaultValue: number;
+  /** 拖动过程中实时预览（只改 DOM/CSS 变量或派发事件，不触发全局 React 重渲染与持久化） */
+  preview: (value: number) => void;
+  /** 松手或键盘步进时提交，持久化并更新全局状态 */
+  onCommit: (value: number) => void;
+}
+
+/**
+ * 滑块设置项：拖动过程仅更新自身数值与轻量 DOM 预览，松手才提交。
+ * 避免每帧 onApplyStation 导致整个 App 重渲染、同步写 localStorage 与终端 fit 卡顿。
+ */
+function RangeSetting({
+  label,
+  hint,
+  min,
+  max,
+  step,
+  value,
+  defaultValue,
+  preview,
+  onCommit,
+}: RangeSettingProps) {
+  const tr = useT();
+  const [draft, setDraft] = useState(value);
+  const draggingRef = useRef(false);
+  const draftRef = useRef(value);
+  const committedRef = useRef(value);
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const onCommitRef = useRef(onCommit);
+  onCommitRef.current = onCommit;
+
+  useEffect(() => {
+    committedRef.current = value;
+    if (!draggingRef.current) {
+      draftRef.current = value;
+      setDraft(value);
+    }
+  }, [value]);
+
+  function endDrag(commitIt: boolean) {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    const next = draftRef.current;
+    if (commitIt) {
+      committedRef.current = next;
+      if (next !== valueRef.current) onCommitRef.current(next);
+    } else {
+      draftRef.current = committedRef.current;
+      setDraft(committedRef.current);
+      previewRef.current(committedRef.current);
+    }
+  }
+
+  useEffect(() => {
+    const onUp = () => endDrag(true);
+    const onBlur = () => endDrag(true);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  function applyDraft(next: number) {
+    const clamped = Math.min(max, Math.max(min, Math.round(next / step) * step));
+    draftRef.current = clamped;
+    setDraft(clamped);
+  }
+
+  const pct = max > min ? ((draft - min) / (max - min)) * 100 : 0;
+
+  return (
+    <div className="set-field">
+      <div className="set-field-head">
+        <span className="set-field-label">{tr(label)}</span>
+        <HintDot text={tr(hint)} />
+      </div>
+      <div className="set-field-control set-range-control">
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={draft}
+          style={{ "--range-pct": `${pct}%` } as CSSProperties}
+          onPointerDown={() => {
+            draggingRef.current = true;
+            draftRef.current = draft;
+          }}
+          onChange={(e) => {
+            const next = Number(e.target.value);
+            if (draggingRef.current) {
+              applyDraft(next);
+              previewRef.current(next);
+            } else {
+              // 键盘方向键 / 直接改值：立即生效提交
+              draftRef.current = next;
+              setDraft(next);
+              committedRef.current = next;
+              onCommit(next);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && draggingRef.current) {
+              e.preventDefault();
+              endDrag(false);
+            } else if (e.key === "Enter") {
+              e.currentTarget.blur();
+            }
+          }}
+          onBlur={() => {
+            if (draggingRef.current) endDrag(true);
+          }}
+          aria-label={tr(label)}
+        />
+        <output className="set-range-value">{draft}px</output>
+        <button
+          type="button"
+          className="set-mini-btn"
+          disabled={value === defaultValue}
+          onClick={() => {
+            draftRef.current = defaultValue;
+            setDraft(defaultValue);
+            if (value !== defaultValue) onCommit(defaultValue);
+          }}
+        >
+          {tr("重置")}
+        </button>
+      </div>
     </div>
   );
 }

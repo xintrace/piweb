@@ -147,6 +147,8 @@ interface ComposerProps {
   draftEmpty?: boolean;
   /** 手机等窄屏模式：精简 placeholder 与底部提示，避免拥挤 */
   compact?: boolean;
+  /** 桌面 app 模式：版本检测（版本号与检查更新）只在 app 端显示 */
+  desktop?: boolean;
   /** disabled 时输入框的提示文案（如历史分支只读提示） */
   disabledPlaceholder?: string;
   /** 项目目录：提供时启用输入框 @ 引用项目文件补全 */
@@ -193,6 +195,7 @@ export function Composer({
   isNew = false,
   draftEmpty = false,
   compact = false,
+  desktop = false,
   disabledPlaceholder,
   cwd = null,
   sessionCandidates,
@@ -993,14 +996,14 @@ export function Composer({
                 {tr("shell · Enter 执行")}
               </span>
             )}
-            <VersionStatus />
+            {desktop && <VersionStatus />}
           </div>
         ) : (
           <>
             <div className="hint-info">
               {meta}
               {status}
-              <VersionStatus compact />
+              {desktop && <VersionStatus compact />}
               {running && <span className="hint-keys">{tr("Esc 中断")}</span>}
               {!running && value.startsWith("!") && (
                 <span className="hint-shell hint-keys">

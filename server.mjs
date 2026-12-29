@@ -1083,6 +1083,7 @@ const server = createServer(async (req, res) => {
     const prefs = await readUiPrefs();
     return json(res, 200, {
       ok: true,
+      desktop: DESKTOP_MODE,
       sessionsRoot: SESSIONS_ROOT,
       homeDir: homedir(),
       defaultCwd: (typeof prefs.defaultCwd === "string" && prefs.defaultCwd.trim()) || process.cwd(),

@@ -375,10 +375,17 @@ export function App() {
   // pi CLI 可用性：未安装时在聊天区顶部展示安装引导
   const [piStatus, setPiStatus] = useState<PiStatus | null>(null);
   // 服务端目录信息：空态展示会话保存路径，并在未配置默认目录时提供新建会话的兜底 cwd
-  const [serverInfo, setServerInfo] = useState<{ sessionsRoot: string | null; homeDir: string | null; defaultCwd: string | null }>({
+  const [serverInfo, setServerInfo] = useState<{
+    sessionsRoot: string | null;
+    homeDir: string | null;
+    defaultCwd: string | null;
+    /** 是否桌面 app 模式：版本检测只在 app 端显示 */
+    desktop: boolean;
+  }>({
     sessionsRoot: null,
     homeDir: null,
     defaultCwd: null,
+    desktop: false,
   });
   const [piChecking, setPiChecking] = useState(false);
   const piCheckingRef = useRef(false);
@@ -646,6 +653,7 @@ export function App() {
           sessionsRoot: typeof data.sessionsRoot === "string" ? data.sessionsRoot : null,
           homeDir: typeof data.homeDir === "string" ? data.homeDir : null,
           defaultCwd: serverDefaultCwd,
+          desktop: data.desktop === true,
         });
         // 清理上一版误自动填入的服务端进程目录（非用户显式设置），恢复原来的目录选择行为
         if (serverDefaultCwd && loadDefaultCwd() === serverDefaultCwd) {
@@ -3769,6 +3777,7 @@ export function App() {
           isNew={messages.length === 0}
           draftEmpty={draftEmpty}
           compact={isMobile}
+          desktop={serverInfo.desktop}
           cwd={current?.cwd ?? null}
           commandsSource={current?.cwd && !draftPending ? { cwd: current.cwd, sessionFile: current.file } : null}
           above={
@@ -3970,6 +3979,7 @@ export function App() {
             doneSound={doneSound}
             initialTab={settingsTab ?? undefined}
             page={isMobile}
+            desktop={serverInfo.desktop}
             onTabChange={handleSettingsTabChange}
             onApplyStation={handleApplyStation}
             onClose={closeSettings}
