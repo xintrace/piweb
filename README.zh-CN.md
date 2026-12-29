@@ -67,7 +67,7 @@ npm run dev       # Vite 开发服务器，端口 30143，将 /api 代理到 301
 2. 双击 `PiWeb.exe`。首次启动若出现 SmartScreen 提示，点「更多信息 → 仍要运行」。
 3. 需要 Windows 10 / 11 x64、.NET Framework 4.8（系统自带）、WebView2 Runtime（Windows 11 自带，缺失时会退回默认浏览器打开）以及 `PATH` 中的 `pi` CLI。
 
-桌面 App 支持检测更新与在线更新：有新版本时输入框底部的版本状态会给出提示，菜单 **Pi Web → Check for Updates…**（Windows 为 **Help → Check for Updates…**）可打开更新面板，自动下载对应平台的安装包、校验 SHA-256，重启后替换旧版本。发布新版本只需推送 `v*` tag，`.github/workflows/release.yml` 会构建各平台 zip 并生成 `latest.json` 上传到 GitHub Release。
+桌面 App 支持检测更新与在线更新：有新版本时输入框底部的版本状态会给出提示，菜单 **Pi Web → Check for Updates…**（Windows 为 **Help → Check for Updates…**）可打开更新面板，自动下载对应平台的安装包、校验 SHA-256，重启后替换旧版本。发布新版本只需推送 `v*` tag，`.github/workflows/release.yml` 会构建各平台 zip 并生成 `latest.json` 上传到 GitHub Release。更新弹窗与 Release 正文里的说明来自 `CHANGELOG.md` 中对应的 `## vX.Y.Z` 段落（缺失时回退为筛选后的 `feat`/`fix`/`perf` commit 条目）。
 
 从源码本地构建：
 

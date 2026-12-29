@@ -67,7 +67,7 @@ The apps bundle Node.js and open piweb in their own native window (WKWebView on 
 2. Double-click `PiWeb.exe`. If SmartScreen appears on first launch, click “More info → Run anyway”.
 3. Requires Windows 10 / 11 x64, .NET Framework 4.8 (built into Windows), the WebView2 Runtime (built into Windows 11; falls back to the default browser if missing), and the `pi` CLI on `PATH`.
 
-The desktop apps update themselves: the composer version status shows when a newer release is available, and **Pi Web → Check for Updates…** (Windows: **Help → Check for Updates…**) opens the update panel. It downloads the matching zip, verifies its SHA-256, and replaces the app on restart. Releases are produced by pushing a `v*` tag — `.github/workflows/release.yml` builds the zips and generates `latest.json`.
+The desktop apps update themselves: the composer version status shows when a newer release is available, and **Pi Web → Check for Updates…** (Windows: **Help → Check for Updates…**) opens the update panel. It downloads the matching zip, verifies its SHA-256, and replaces the app on restart. Releases are produced by pushing a `v*` tag — `.github/workflows/release.yml` builds the zips and generates `latest.json`. User-facing release notes come from the matching `## vX.Y.Z` section in `CHANGELOG.md` (falling back to filtered `feat`/`fix`/`perf` commits when absent).
 
 Build locally from a checkout:
 

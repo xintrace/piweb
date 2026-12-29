@@ -79,6 +79,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -104,6 +106,31 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare release notes
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          mkdir -p out
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            prev="$(git describe --tags --abbrev=0 \
+              "${TAG}^" 2>/dev/null || true)"
+            if [[ -n "$prev" ]]; then
+              git log --pretty=format:'%h %s' \
+                "${prev}..${TAG}" > out/commits.txt
+            else
+              git log --pretty=format:'%h %s' -20 > out/commits.txt
+            fi
+          else
+            git log --pretty=format:'%h %s' -20 > out/commits.txt
+          fi
+          node packaging/release-notes.mjs \
+            --version "${TAG#v}" \
+            --changelog CHANGELOG.md \
+            --log-file out/commits.txt > out/notes.md
+          echo '--- release notes ---'
+          cat out/notes.md
+
       - name: Collect zip assets and generate latest.json
         shell: bash
         env:
@@ -116,6 +143,7 @@ jobs:
           base_url="${base_url}/releases/download/${TAG}/"
           node packaging/update-manifest.mjs \
             --base-url "$base_url" \
+            --notes-file out/notes.md \
             out/piweb-*.zip > out/latest.json
           cat out/latest.json
 
@@ -127,7 +155,13 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/piweb-*.zip out/latest.json --clobber
+            if [[ -s out/notes.md ]]; then
+              gh release edit "$TAG" --notes-file out/notes.md
+            fi
+          elif [[ -s out/notes.md ]]; then
+            gh release create "$TAG" out/piweb-*.zip out/latest.json \
+              --title "piweb $TAG" --notes-file out/notes.md
           else
-            gh release create "$TAG" out/piweb-*.zip out/latest.json \\
+            gh release create "$TAG" out/piweb-*.zip out/latest.json \
               --title "piweb $TAG" --generate-notes
           fi
