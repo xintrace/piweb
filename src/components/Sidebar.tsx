@@ -1166,7 +1166,7 @@ export function Sidebar({
       )}
 
       {(archivedSessions.length > 0 || showArchived) && (
-        <div className="sb-archived">
+        <div className={`sb-archived${showArchived ? " expanded" : ""}`}>
           <div className="sb-archived-top">
             <button type="button" className="sb-archived-head" onClick={() => setShowArchived((v) => !v)} aria-expanded={showArchived}>
               <ArchiveIcon size={14} />
@@ -1176,10 +1176,10 @@ export function Sidebar({
                   {projectOf(archivedProjectFilter)}
                 </span>
               )}
+              <span className="sb-archived-count">{shownArchived.length}</span>
               <span className="sb-archived-caret">
                 {showArchived ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
               </span>
-              <span className="sb-archived-count">{shownArchived.length}</span>
             </button>
             {archivedProjectFilter && (
               <button

@@ -52,6 +52,7 @@ import { BranchPicker, DirPicker } from "./components/DirBranchPicker";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ConfirmHost } from "./components/ConfirmHost";
+import { UiRequestCard } from "./components/UiRequestCard";
 import { Sidebar } from "./components/Sidebar";
 import { SideLoading } from "./components/SideLoading";
 import { SessionBranchMenu } from "./components/SessionBranchMenu";
@@ -75,6 +76,7 @@ import {
   partialResultText,
   queuedOutgoingIds,
   reconcileQueue,
+  setDesktopDockDone,
   splitLeadingQuotes,
   type QueueImage,
 } from "./appHelpers";
@@ -1042,6 +1044,8 @@ export function App() {
       const isActive = Boolean(curNow && (sf === curNow.file || rec._key === curNow.file || (curHostKey && rec._key === curHostKey)));
       const inBackground = document.visibilityState === "hidden" || !document.hasFocus();
       if (inBackground) setTabDone(true);
+      // 任务完成且 app 不在前台时，在 Dock 图标右下角显示完成徽标
+      if (rec.aborted !== true && inBackground) setDesktopDockDone(true);
       // 手动中止（aborted）不播放提示音
       if (rec.aborted !== true && doneSound !== "off" && (doneSound === "always" || inBackground)) playDoneSound();
       if (sf && !isActive) {
@@ -2122,52 +2126,18 @@ export function App() {
   function renderUiRequest() {
     const req = activeUiRequest;
     if (!req) return null;
-    const method = String(req.method ?? "");
-    const title = String(req.title ?? "");
-    const message = String(req.message ?? "");
-    if (method === "confirm") {
-      return (
-        <div className="ui-request">
-          <span className="ui-request-text">
-            {title || tr("是否允许？")} {message}
-          </span>
-          <button type="button" className="btn" onClick={() => void answerUi({ cancelled: true })}>
-            {tr("拒绝")}
-          </button>
-          <button type="button" className="btn primary" onClick={() => void answerUi({ confirmed: true })}>
-            {tr("允许")}
-          </button>
+    return (
+      <div className="ui-request-slot">
+        <div className="ui-request-column">
+          <UiRequestCard
+            request={req}
+            input={uiInput}
+            onInputChange={setUiInput}
+            onAnswer={answerUi}
+          />
         </div>
-      );
-    }
-    if (method === "select") {
-      const options = Array.isArray(req.options) ? (req.options as string[]) : [];
-      return (
-        <div className="ui-request">
-          <span className="ui-request-text">{title}</span>
-          {options.map((opt) => (
-            <button type="button" key={opt} className="btn" onClick={() => void answerUi({ value: opt })}>
-              {opt}
-            </button>
-          ))}
-        </div>
-      );
-    }
-    if (method === "input" || method === "editor") {
-      return (
-        <div className="ui-request">
-          <span className="ui-request-text">{title}</span>
-          <input value={uiInput} onChange={(e) => setUiInput(e.target.value)} placeholder={String(req.placeholder ?? "")} />
-          <button type="button" className="btn" onClick={() => void answerUi({ cancelled: true })}>
-            {tr("取消")}
-          </button>
-          <button type="button" className="btn primary" onClick={() => void answerUi({ value: uiInput })}>
-            {tr("确定")}
-          </button>
-        </div>
-      );
-    }
-    return null;
+      </div>
+    );
   }
 
   // 确保拿到当前会话可用于 RPC 的真实 key（草稿 host 未就绪时先等 Promise）
@@ -2885,6 +2855,11 @@ export function App() {
       }
 
       promptedDraftIdsRef.current.add(cur.id);
+      // 用户不回答当前问卷而是直接发消息（引导/排队）：先取消挂起的扩展 UI 请求，
+      // 让回答框消失，避免 pi 一直等待问卷响应导致新消息无法进入本轮。
+      if (activeUiRequest) {
+        await answerUi({ cancelled: true }).catch(() => {});
+      }
       streamTurnStore.reset(cur.file, {
         running: true,
         startedAt: Date.now(),
@@ -3057,6 +3032,11 @@ export function App() {
     const cur = activeRef.current;
     if (!cur?.cwd) return;
     abortForKeyRef.current = abort;
+    // 扩展正在等待 UI 响应（如 ask_user_question 的选择卡片）时先取消该请求，
+    // 否则 pi 会一直卡在等待对话框，停止按钮无法真正结束本轮运行。
+    if (activeUiRequest) {
+      await answerUi({ cancelled: true }).catch(() => {});
+    }
     try {
       // 先清空远端队列并把文本收回输入框，避免 abort 后残留队列消息被继续投递却无响应
       let queuedTexts: string[] = [];
@@ -3222,6 +3202,9 @@ export function App() {
       return;
     }
     queueBusyRef.current = true;
+    if (activeUiRequest) {
+      await answerUi({ cancelled: true }).catch(() => {});
+    }
     const requeued: QueueItem[] = [];
     let cleared = false;
     let sent = false;

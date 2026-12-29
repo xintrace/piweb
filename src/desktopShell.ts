@@ -44,6 +44,11 @@ export function installMacShellWindowDrag(): void {
     if (!(target instanceof Element)) return;
     if (target.closest(INTERACTIVE_SELECTOR)) return;
     e.preventDefault();
+    // 双击顶部空白区域（原系统标题栏位置）缩放窗口，与 macOS 标题栏双击行为一致
+    if (e.detail >= 2) {
+      bridge.postMessage({ action: "zoom" });
+      return;
+    }
     bridge.postMessage(null);
   });
 }

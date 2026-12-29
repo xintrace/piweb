@@ -33,6 +33,37 @@ final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
+/// Dock 图标右下角的“任务完成”徽标：原图标 + 绿色圆形对勾
+final class DockDoneBadgeView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds
+        NSApp.applicationIconImage?.draw(in: rect)
+        let side = min(rect.width, rect.height)
+        let badgeSize = side * 0.44
+        let inset = side * 0.02
+        let badge = NSRect(
+            x: rect.maxX - badgeSize - inset,
+            y: rect.minY + inset,
+            width: badgeSize,
+            height: badgeSize
+        )
+        // 白色描边让徽标在任意图标底色上都清晰
+        NSColor.white.setFill()
+        NSBezierPath(ovalIn: badge.insetBy(dx: -badgeSize * 0.05, dy: -badgeSize * 0.05)).fill()
+        NSColor(calibratedRed: 0.18, green: 0.76, blue: 0.35, alpha: 1).setFill()
+        NSBezierPath(ovalIn: badge).fill()
+        let check = NSBezierPath()
+        check.lineWidth = max(1.5, badgeSize * 0.13)
+        check.lineCapStyle = .round
+        check.lineJoinStyle = .round
+        check.move(to: NSPoint(x: badge.minX + badgeSize * 0.26, y: badge.minY + badgeSize * 0.52))
+        check.line(to: NSPoint(x: badge.minX + badgeSize * 0.43, y: badge.minY + badgeSize * 0.35))
+        check.line(to: NSPoint(x: badge.minX + badgeSize * 0.75, y: badge.minY + badgeSize * 0.68))
+        NSColor.white.setStroke()
+        check.stroke()
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, UNUserNotificationCenterDelegate {
     private var server: Process?
     private var window: NSWindow?
@@ -43,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var starting = false
     private var signalSources: [DispatchSourceSignal] = []
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+    private var dockBadgeActive = false
 
     private var serverURL: URL { URL(string: "http://127.0.0.1:\(port)")! }
     private var healthURL: URL { serverURL.appendingPathComponent("api/health") }
@@ -75,6 +107,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // 用户切回 app 后清除 Dock 完成徽标
+        if dockBadgeActive { setDockDone(false) }
+    }
+
+    /// 在 Dock 图标右下角显示/清除完成徽标
+    private func setDockDone(_ done: Bool) {
+        dockBadgeActive = done
+        let tile = NSApp.dockTile
+        if done {
+            tile.contentView = DockDoneBadgeView(frame: NSRect(origin: .zero, size: tile.size))
+        } else {
+            tile.contentView = nil
+        }
+        tile.display()
     }
 
     // MARK: - Menu
@@ -278,6 +327,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         // 页面顶部空白区域按下时，用当前鼠标事件拖动窗口（隐藏标题栏后原生拖拽区不再可用）
         if message.name == "piwebWindowDrag" {
+            if let dict = message.body as? [String: Any], dict["action"] as? String == "zoom" {
+                window?.performZoom(nil)
+                return
+            }
             guard let window, let event = NSApp.currentEvent else { return }
             window.performDrag(with: event)
             return
@@ -295,6 +348,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
               let kind = dict["type"] as? String else { return }
         if kind == "requestPermission" {
             requestNotificationPermission()
+            return
+        }
+        if kind == "dockDone" {
+            DispatchQueue.main.async { self.setDockDone(true) }
+            return
+        }
+        if kind == "dockClear" {
+            DispatchQueue.main.async { self.setDockDone(false) }
             return
         }
         guard kind == "notify",

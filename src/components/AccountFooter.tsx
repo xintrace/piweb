@@ -235,15 +235,13 @@ export function AccountFooter({ onOpenSettings }: AccountFooterProps) {
           }}
           aria-haspopup="menu"
           aria-expanded={open}
-          title={`${data.user.name}${data.user.email ? ` (${data.user.email})` : ""}\n${online ? tr("已接入 Radius 隧道，其他设备可通过公网地址访问本机；不代表当前有人正在连接") : tr("远程访问开关当前未开启或正在重连")}`}
+          title={`${data.user.name}${data.user.email ? ` (${data.user.email})` : ""}\n${online ? tr("远程访问已开启") : connecting ? tr("远程连接中…") : tr("远程访问未开启")}\n${online ? tr("已接入 Radius 隧道，其他设备可通过公网地址访问本机；不代表当前有人正在连接") : tr("远程访问开关当前未开启或正在重连")}`}
         >
-          <span className="sb-account-av">{(data.user.name || "U").slice(0, 1).toUpperCase()}</span>
-          <span className="sb-account-txt">
-            <span className="sb-account-name">{data.user.name}</span>
-            <span className={`sb-account-sub${online ? " green" : ""}`}>
-              {online ? tr("远程访问已开启") : connecting ? tr("远程连接中…") : tr("远程访问未开启")}
-            </span>
+          <span className="sb-account-av">
+            {(data.user.name || "U").slice(0, 1).toUpperCase()}
+            <span className={`sb-account-presence${online ? " online" : connecting ? " connecting" : ""}`} />
           </span>
+          <span className="sb-account-name">{data.user.name}</span>
           <ChevronDownIcon size={13} className={open ? "sb-account-caret open" : "sb-account-caret"} />
         </button>
       ) : (

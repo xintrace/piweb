@@ -202,6 +202,17 @@ export function desktopNotify(title: string, body: string, tag?: string, onOpen?
   }
 }
 
+/** 桌面壳 Dock 图标的任务完成徽标（仅 macOS 原生壳实现，其他环境静默忽略） */
+export function setDesktopDockDone(done: boolean) {
+  const bridge = getNativeNotifyBridge();
+  if (!bridge) return;
+  try {
+    bridge.postMessage({ type: done ? "dockDone" : "dockClear" });
+  } catch {
+    // 原生桥异常时忽略
+  }
+}
+
 /** 首次发送消息时顺手请求通知权限（需用户手势）；桌面 app 下请求系统通知授权 */
 export function ensureNotificationPermission() {
   if (requestNativeNotificationPermission()) return;
