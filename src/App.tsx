@@ -81,6 +81,7 @@ import {
   type QueueImage,
 } from "./appHelpers";
 import { replaceSessionRefsWithTokens } from "./sessionRefs";
+import { replaceSkillBlockWithCommand, userMessageMatchKey } from "./skillRefs";
 import { streamTurnStore } from "./streamStore";
 import { hasDocumentSelection, isInterruptKey, setInterruptKeys } from "./interruptKey";
 import { useStationPrefs } from "./hooks/useStationPrefs";
@@ -896,10 +897,11 @@ export function App() {
     if (br) setViewBranchLeaf(br.active ? null : br.leafId);
   }, [jumpTarget, detail, current, viewBranchLeaf]);
 
-  // 持久化快照里的用户消息文本计数，用于判断哪些乐观消息已经被真实条目接管
+  // 持久化快照里的用户消息文本计数，用于判断哪些乐观消息已经被真实条目接管；
+  // `/skill:name` 落盘后会被展开成 <skill> 块，用 userMessageMatchKey 归一后再比对，避免残留重影气泡
   const persistedUserTexts = useMemo(() => {
     const texts: string[] = [];
-    for (const m of persisted) if (m.kind === "user") texts.push(m.text);
+    for (const m of persisted) if (m.kind === "user") texts.push(userMessageMatchKey(m.text));
     return texts;
   }, [persisted]);
   const persistedUserTextsRef = useRef<string[]>([]);
@@ -912,7 +914,7 @@ export function App() {
     const counts = new Map<string, number>();
     for (const t of persistedUserTexts) counts.set(t, (counts.get(t) ?? 0) + 1);
     for (const o of outgoing) {
-      if ((counts.get(o.text) ?? 0) > o.base + o.ord) resolved.add(o.id);
+      if ((counts.get(userMessageMatchKey(o.text)) ?? 0) > o.base + o.ord) resolved.add(o.id);
     }
     return resolved;
   }, [detail, persistedUserTexts, outgoing]);
@@ -2395,7 +2397,9 @@ export function App() {
     // 查看历史分支时输入框为只读，点「编辑重发」需先退出只读视图才能修改/发送
     if (viewingHistory) setViewBranchLeaf(null);
     // 原文开头可能是引用块：还原成输入框上方的引用卡片，而不是留在正文里
-    const { quotes: editQuotes, rest: editRest } = splitLeadingQuotes(replaceSessionRefsWithTokens(srcText));
+    const { quotes: editQuotes, rest: editRest } = splitLeadingQuotes(
+      replaceSessionRefsWithTokens(replaceSkillBlockWithCommand(srcText)),
+    );
     setInput(editRest, cur.id);
     setQuotesFor(cur.id, editQuotes.map((text, i) => ({ id: `q-edit-${Date.now()}-${i}`, text })));
     setFocusTick((v) => v + 1);
@@ -2793,10 +2797,11 @@ export function App() {
     // 乐观显示：发送瞬间就把它放进消息流，不必等 RPC / 落盘
     const displayText = [promptText, curImages.length > 0 ? `[图片×${curImages.length}]` : ""].filter(Boolean).join("\n");
     const outgoingId = `out-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const samePending = outgoingRef.current.filter((o) => o.sessionId === cur.id && o.text === displayText).length;
+    const displayKey = userMessageMatchKey(displayText);
+    const samePending = outgoingRef.current.filter((o) => o.sessionId === cur.id && userMessageMatchKey(o.text) === displayKey).length;
     // 编辑重发是替换旧消息而非追加，去重基准取截断点之前的同文本数量（而非原分支全量）
     const baseSource = cutUserTexts ?? persistedUserTextsRef.current;
-    const base = baseSource.filter((x) => x === displayText).length;
+    const base = baseSource.filter((x) => userMessageMatchKey(x) === displayKey).length;
     const optimistic: OutgoingMessage = {
       id: outgoingId,
       sessionId: cur.id,
@@ -3239,7 +3244,7 @@ export function App() {
         // 立即发送后补一条乐观副本，让它在落盘前就出现在消息流里，而不是凭空消失
         const imgCount = target.images?.length ?? 0;
         const displayNow = [target.text, imgCount > 0 ? `[图片×${imgCount}]` : ""].filter(Boolean).join("\n");
-        const sameText = persistedUserTextsRef.current.filter((x) => x === displayNow).length;
+        const sameText = persistedUserTextsRef.current.filter((x) => x === userMessageMatchKey(displayNow)).length;
         const optimisticNow: OutgoingMessage = {
           id: `out-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           sessionId: cur.id,

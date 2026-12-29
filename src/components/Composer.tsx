@@ -19,6 +19,7 @@ import { useT } from "../i18n";
 import { useVoiceInput } from "../hooks/useVoiceInput";
 import { isCoarsePointer, type QueueEntry } from "../appHelpers";
 import { sessionRefToken } from "../sessionRefs";
+import { splitRefTokens } from "../refTokens";
 import { isImeComposingKey } from "../imeKey";
 
 export interface AttachedImage {
@@ -205,6 +206,7 @@ export function Composer({
 }: ComposerProps) {
   const tr = useT();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const inputHighlightRef = useRef<HTMLDivElement>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
   const hasFocusedRef = useRef(false);
@@ -387,7 +389,15 @@ export function Composer({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+    const hl = inputHighlightRef.current;
+    if (hl) {
+      hl.style.height = el.style.height;
+      hl.scrollTop = el.scrollTop;
+    }
   }, [value]);
+
+  const inputSegments = useMemo(() => splitRefTokens(value), [value]);
+  const hasRefTokens = inputSegments.some((seg) => seg.kind);
 
   function applySuggestion(name: string) {
     onChange(`/${name} `);
@@ -739,6 +749,18 @@ export function Composer({
               ))}
             </div>
           )}
+          <div className={`composer-input-wrap ${hasRefTokens ? "has-ref-tokens" : ""}`}>
+            {hasRefTokens && (
+              <div ref={inputHighlightRef} className="composer-input-backdrop" aria-hidden="true">
+                {inputSegments.map((seg, i) =>
+                  seg.kind ? (
+                    <span key={i} className={`composer-ref-token is-${seg.kind}`}>{seg.text}</span>
+                  ) : (
+                    <span key={i}>{seg.text}</span>
+                  ),
+                )}
+              </div>
+            )}
           <textarea
             ref={inputRef}
             rows={1}
@@ -922,7 +944,12 @@ export function Composer({
                 }
               }
             }}
+            onScroll={(e) => {
+              const hl = inputHighlightRef.current;
+              if (hl) hl.scrollTop = e.currentTarget.scrollTop;
+            }}
           />
+          </div>
         </div>
         <button
           type="button"

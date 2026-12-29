@@ -132,6 +132,12 @@ function userMessagePreview(msg) {
     const m = rawText.match(/<file name="([^"]*)"/);
     if (m) text = "@" + m[1];
   }
+  // `/skill:name` 展开的 <skill> 块同样不占标题：有正文用正文，纯技能调用用 /skill:name
+  if (text.includes("<skill name=")) {
+    const skillNames = [...text.matchAll(/<skill name="([^"]+)"[^>]*>/g)].map((m) => m[1]);
+    text = text.replace(/<skill name="[^"]+" location="[^"]*">\n[\s\S]*?\n<\/skill>\s*/g, "").trim();
+    if (!text && skillNames.length > 0) text = skillNames.map((n) => `/skill:${n}`).join(" ");
+  }
   return text;
 }
 

@@ -34,6 +34,7 @@ import { useLang, useT } from "../i18n";
 import { buildOutline, formatOutlineTime, splitOutlineRail } from "../outline";
 import { loadRailLocked, saveRailLocked } from "../stationPrefs";
 import { replaceSessionRefsWithTokens, splitSessionRefs } from "../sessionRefs";
+import { replaceSkillBlockWithCommand, splitSkillBlocks } from "../skillRefs";
 import { buildRoundProcess, isRoundProcessCollapsed, loadRoundFold, saveRoundFold, type RoundProcessSummary } from "../roundProcess";
 import { collectRoundStats, type RoundStats as RoundStatsData } from "../roundStats";
 import { earlierWindowStart } from "../messageWindow";
@@ -107,7 +108,9 @@ const UserMessage = memo(function UserMessage({
   onCopy?: () => void;
 }) {
   const tr = useT();
-  const { refs: sessionRefs, rest: afterSessionRefs } = useMemo(() => splitSessionRefs(text), [text]);
+  // `/skill:name` 展开后的 <skill> 块折叠为引用卡片（与 # 会话引用、@ 文件引用一致），正文只留用户请求
+  const { skills: skillRefs, rest: afterSkillRefs } = useMemo(() => splitSkillBlocks(text), [text]);
+  const { refs: sessionRefs, rest: afterSessionRefs } = useMemo(() => splitSessionRefs(afterSkillRefs), [afterSkillRefs]);
   const { refs, rest } = useMemo(() => splitFileRefs(afterSessionRefs), [afterSessionRefs]);
   // 图片已渲染为缩略图，气泡里不再显示 [图片×n] 标记
   const restDisplay = rest.replace(/\[图片×\d+\]/g, "").trim();
@@ -147,35 +150,38 @@ const UserMessage = memo(function UserMessage({
     <div className={`user-row ${pending === "sending" ? "sending" : ""}`}>
       <div className="user-msg">
         <div ref={contentRef} className={`user-msg-content ${collapsed ? "is-collapsed" : ""}`}>
-        {sessionRefs.length > 0 && (
-          <div className="file-refs">
-            {sessionRefs.map((r, i) => (
-              <details key={`${r.id}-${i}`} className="file-ref session-ref">
-                <summary title={tr("点击展开/收起引用的会话历史")}>
-                  <span className="file-ref-caret"><ChevronRightIcon size={12} /></span>
-                  <ChatIcon size={12} className="file-ref-icon" />
-                  <span className="file-ref-name">#{r.title}</span>
-                  <span className="file-ref-meta">
-                    {tr("{n} 条消息", { n: r.count })}
-                    {r.omitted > 0 ? ` · ${tr("已省略 {n} 条", { n: r.omitted })}` : ""}
-                  </span>
+        {skillRefs.length > 0 && (
+          <div className="skill-pills">
+            {skillRefs.map((s, i) => (
+              <details key={`${s.name}-${i}`} className="skill-pill">
+                <summary title={tr("点击展开/收起技能指令")}>
+                  <span className="skill-pill-name">/skill:{s.name}</span>
                 </summary>
-                <pre>{r.body}</pre>
+                <pre className="skill-pill-detail">{s.content}</pre>
+              </details>
+            ))}
+          </div>
+        )}
+        {sessionRefs.length > 0 && (
+          <div className="ref-pills">
+            {sessionRefs.map((r, i) => (
+              <details key={`${r.id}-${i}`} className="ref-pill is-session">
+                <summary title={tr("点击展开/收起引用的会话历史")}>
+                  <span className="ref-pill-name">#{r.title}</span>
+                </summary>
+                <pre className="ref-pill-detail">{r.body}</pre>
               </details>
             ))}
           </div>
         )}
         {refs.length > 0 && (
-          <div className="file-refs">
+          <div className="ref-pills">
             {refs.map((r, i) => (
-              <details key={`${r.name}-${i}`} className="file-ref">
+              <details key={`${r.name}-${i}`} className="ref-pill is-file">
                 <summary title={tr("点击展开/收起引用的文件内容")}>
-                  <span className="file-ref-caret"><ChevronRightIcon size={12} /></span>
-                  <FileTypeIcon path={r.name} size={14} className="file-ref-icon" />
-                  <span className="file-ref-name">@{r.name}</span>
-                  <span className="file-ref-meta">{tr("{n} 行", { n: r.content.split("\n").length })}</span>
+                  <span className="ref-pill-name">@{r.name}</span>
                 </summary>
-                <pre>{r.content}</pre>
+                <pre className="ref-pill-detail">{r.content}</pre>
               </details>
             ))}
           </div>
@@ -1278,7 +1284,7 @@ function loadBookmarks(sessionId: string | null | undefined): Record<string, str
 
 function messageCopyText(m: Message): string {
   if (m.kind === "user") {
-    const rest = replaceSessionRefsWithTokens(m.text)
+    const rest = replaceSessionRefsWithTokens(replaceSkillBlockWithCommand(m.text))
       .replace(/<file name="[^"]*">\n?[\s\S]*?\n?<\/file>\s*/g, "")
       .replace(/\[图片×\d+\]/g, "")
       .trim();
@@ -1296,7 +1302,7 @@ function messageCopyText(m: Message): string {
 
 function messagePreview(m: Message): string {
   if (m.kind === "user") {
-    const rest = replaceSessionRefsWithTokens(m.text)
+    const rest = replaceSessionRefsWithTokens(replaceSkillBlockWithCommand(m.text))
       .replace(/<file name="[^"]*">\n?[\s\S]*?\n?<\/file>\s*/g, "")
       .replace(/\[图片×\d+\]/g, "")
       .trim();

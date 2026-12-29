@@ -38,6 +38,16 @@
   --cat-result: #c25a1a;
   --cat-turn: #2f6fd0;
   --cat-summary: #a04f8a;
+  --skill-fg: #6d4aff;
+  --skill-bg: rgba(109, 74, 255, .1);
+  --skill-bg-strong: rgba(109, 74, 255, .17);
+  /* 引用高亮：@文件引用（绿） / #会话引用（蓝），跟随主题的 --green/--blue */
+  --ref-file-fg: var(--green);
+  --ref-file-bg: color-mix(in srgb, var(--green) 11%, transparent);
+  --ref-file-bg-strong: color-mix(in srgb, var(--green) 18%, transparent);
+  --ref-session-fg: var(--blue);
+  --ref-session-bg: color-mix(in srgb, var(--blue) 10%, transparent);
+  --ref-session-bg-strong: color-mix(in srgb, var(--blue) 17%, transparent);
   --chat-font-size: 14px;
   --ui-scale: 1;
   --chat-max-width: var(--chat-max-width, 1040px);
@@ -80,6 +90,9 @@
   --cat-result: #f0a071;
   --cat-turn: #7cb0ff;
   --cat-summary: #d39ac4;
+  --skill-fg: #a78bfa;
+  --skill-bg: rgba(167, 139, 250, .14);
+  --skill-bg-strong: rgba(167, 139, 250, .24);
 }
 
 [data-theme="paper"] {
@@ -2337,23 +2350,92 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 
 /* ===== 图片附件与消息分叉 / 压缩按钮 ===== */
 .composer-input-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-/* @ 文件引用：用户消息里的 <file> 块折叠展示为小卡片 */
-.file-refs { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; white-space: normal; }
-.file-ref { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; overflow: hidden; }
-.file-ref summary {
-  display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;
-  padding: 4px 8px; font: calc(12px * var(--ui-scale)) var(--font-mono); color: var(--muted);
+/* 引用胶囊：消息气泡里的 /skill、@文件、#会话 引用标签 + 输入框高亮 */
+/* 胶囊与正文同一行内联显示，不单独占一行 */
+.skill-pills,
+.ref-pills {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  vertical-align: baseline; margin: 0 6px 6px 0; white-space: normal; max-width: 100%;
 }
-.file-ref summary::-webkit-details-marker { display: none; }
-.file-ref-caret { display: inline-flex; align-items: center; color: var(--faint); flex: none; transition: transform .15s; }
-.file-ref[open] .file-ref-caret { transform: rotate(90deg); }
-.file-ref-icon { flex: none; color: var(--faint); }
-.file-ref-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-ref-meta { flex: none; margin-left: auto; font-size: calc(11px * var(--ui-scale)); color: var(--faint); }
-.file-ref pre {
-  margin: 0; padding: 8px 10px; border-top: 1px solid var(--line);
-  max-height: 320px; overflow: auto; background: var(--panel);
-  font: calc(12px * var(--ui-scale))/1.5 var(--font-mono); color: var(--text); white-space: pre;
+.skill-pills:has(+ .user-text),
+.ref-pills:has(+ .user-text) { margin-bottom: 0; }
+.skill-pills:has(+ .user-text:empty),
+.ref-pills:has(+ .user-text:empty) { margin-right: 0; }
+.user-msg-content > :is(.skill-pills, .ref-pills) + .user-text { display: inline; }
+/* 展开引用详情时，胶囊整块占一行，正文落到下方 */
+.skill-pills:has(.skill-pill[open]),
+.ref-pills:has(.ref-pill[open]) { display: flex; flex-wrap: wrap; width: 100%; vertical-align: top; }
+.skill-pill,
+.ref-pill { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; }
+.skill-pill summary,
+.ref-pill summary {
+  display: inline-flex; align-items: center; cursor: pointer; user-select: none;
+  padding: 0 2px; border-radius: 4px; list-style: none;
+  font: inherit; line-height: inherit; transition: background .12s, box-shadow .12s;
+}
+.skill-pill summary::-webkit-details-marker,
+.ref-pill summary::-webkit-details-marker { display: none; }
+.skill-pill summary {
+  background: var(--skill-bg); color: var(--skill-fg);
+  box-shadow: 3px 0 0 var(--skill-bg), -3px 0 0 var(--skill-bg);
+}
+.skill-pill summary:hover {
+  background: var(--skill-bg-strong);
+  box-shadow: 3px 0 0 var(--skill-bg-strong), -3px 0 0 var(--skill-bg-strong);
+}
+.ref-pill.is-file summary {
+  background: var(--ref-file-bg); color: var(--ref-file-fg);
+  box-shadow: 3px 0 0 var(--ref-file-bg), -3px 0 0 var(--ref-file-bg);
+}
+.ref-pill.is-file summary:hover {
+  background: var(--ref-file-bg-strong);
+  box-shadow: 3px 0 0 var(--ref-file-bg-strong), -3px 0 0 var(--ref-file-bg-strong);
+}
+.ref-pill.is-session summary {
+  background: var(--ref-session-bg); color: var(--ref-session-fg);
+  box-shadow: 3px 0 0 var(--ref-session-bg), -3px 0 0 var(--ref-session-bg);
+}
+.ref-pill.is-session summary:hover {
+  background: var(--ref-session-bg-strong);
+  box-shadow: 3px 0 0 var(--ref-session-bg-strong), -3px 0 0 var(--ref-session-bg-strong);
+}
+.skill-pill-name,
+.ref-pill-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-pill-detail,
+.ref-pill-detail {
+  flex-basis: 100%; margin: 6px 0 0; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel);
+  max-height: 320px; overflow: auto;
+  font: calc(12px * var(--ui-scale))/1.5 var(--font-mono); color: var(--text); white-space: pre-wrap;
+}
+.composer-input-wrap { position: relative; }
+.composer-input-wrap textarea {
+  position: relative; z-index: 1; background: transparent;
+  white-space: pre-wrap; overflow-wrap: break-word;
+}
+.composer-input-wrap.has-ref-tokens textarea { color: transparent; caret-color: var(--text); }
+.composer-input-wrap.has-ref-tokens textarea::placeholder { color: transparent; }
+.composer-input-wrap.has-ref-tokens textarea::selection { background: color-mix(in srgb, var(--accent-solid) 28%, transparent); }
+.composer-input-backdrop {
+  position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+  font: calc(14px * var(--ui-scale))/1.55 var(--font-sans); color: var(--text);
+  padding: 6px 0; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
+}
+.composer-ref-token {
+  border-radius: 4px;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.composer-ref-token.is-skill {
+  color: var(--skill-fg); background: var(--skill-bg);
+  box-shadow: 3px 0 0 var(--skill-bg), -3px 0 0 var(--skill-bg);
+}
+.composer-ref-token.is-file {
+  color: var(--ref-file-fg); background: var(--ref-file-bg);
+  box-shadow: 3px 0 0 var(--ref-file-bg), -3px 0 0 var(--ref-file-bg);
+}
+.composer-ref-token.is-session {
+  color: var(--ref-session-fg); background: var(--ref-session-bg);
+  box-shadow: 3px 0 0 var(--ref-session-bg), -3px 0 0 var(--ref-session-bg);
 }
 .file-input { display: none; }
 .composer.drag-over { border-color: #93b4f5; box-shadow: 0 0 0 3px rgba(37, 99, 235, .08); }

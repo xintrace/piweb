@@ -37,6 +37,18 @@ export function heartbeat(now, heard, pinged) {
   return "wait";
 }
 
+/**
+ * 根据上一轮结束原因决定下一次连接是否带 replace=1。
+ * 被同 ID 连接顶替（replaced）后先退让（wait，不带 replace），避免两台实例互踢；
+ * 但若 wait 期间持续 409 且退避已到上限，说明对方仍占着同一 serverId，
+ * 此时改为 replace 尝试抢回，避免永久卡在「已有另一连接占用」。
+ */
+export function nextClaim(claim, ended, backoff) {
+  if (ended.kind !== "failed") return ended.kind === "replaced" ? "wait" : "replace";
+  if (ended.conflict && claim === "wait" && backoff >= RETRY_MAX_MS) return "replace";
+  return claim;
+}
+
 export function isOrigin(value) {
   if (typeof value !== "string") return false;
   try {
@@ -152,9 +164,11 @@ export class HostLink {
           continue;
         }
       }
-      if (ended.kind !== "failed") {
-        backoff = RETRY_MIN_MS;
-        claim = ended.kind === "replaced" ? "wait" : "replace";
+      if (ended.kind !== "failed") backoff = RETRY_MIN_MS;
+      const prevClaim = claim;
+      claim = nextClaim(claim, ended, backoff);
+      if (prevClaim === "wait" && claim === "replace") {
+        this.opts.onDiag?.("link-claim-replace", { problem: String(ended.problem).slice(0, 160) });
       }
       this.opts.onStatus("offline", ended.problem);
       this.opts.onDiag?.("link-offline", { kind: ended.kind, problem: String(ended.problem).slice(0, 160), waitMs: ended.waitMs || 0 });
@@ -264,7 +278,13 @@ class ActiveSocket {
       this.hostRef?.opts.onDiag?.("link-close", { code, reason: said.slice(0, 120), opened: this.opened });
       if (!this.opened) {
         const details = this.why || `握手未完成即关闭 (${code})`;
-        this.settle({ kind: "failed", problem: details, waitMs: this.waitMs, authInvalid: this.httpStatus === 401 });
+        this.settle({
+          kind: "failed",
+          problem: details,
+          waitMs: this.waitMs,
+          authInvalid: this.httpStatus === 401,
+          conflict: this.httpStatus === 409,
+        });
       } else if (code === REPLACED.code && said === REPLACED.reason) {
         this.settle({ kind: "replaced", problem: "已被同 ID 的另一条连接顶替" });
       } else {

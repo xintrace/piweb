@@ -221,6 +221,7 @@ export const EN: Record<string, string> = {
   "从此消息分叉到新会话，原文放回输入框可修改重发": "Fork from this message into a new session; the original text is put back in the composer for editing and resending",
   "编辑重发": "Edit & resend",
   "点击展开/收起引用的文件内容": "Click to expand/collapse referenced file content",
+  "点击展开/收起技能指令": "Click to expand/collapse skill instructions",
   "{n} 行": "{n} lines",
   "{n} 字": "{n} chars",
   "图片 {n}": "Image {n}",

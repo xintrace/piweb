@@ -19,7 +19,7 @@ import {
   RELAY_SUBJECT_HEADER,
   relayMarkFromHeaders,
 } from "../server/relay/headers.mjs";
-import { addressesOf, heartbeat } from "../server/relay/host-link.mjs";
+import { addressesOf, heartbeat, nextClaim } from "../server/relay/host-link.mjs";
 import { httpChannel } from "../server/relay/http-channel.mjs";
 import { socketChannel } from "../server/relay/socket-channel.mjs";
 import { requestOriginAllowed } from "../server/http.mjs";
@@ -162,6 +162,23 @@ test("host-link: 心跳阈值与 upgrade 地址头解析", () => {
   assert.equal(ok.origin, "https://pi-label-123.rdtun.com");
   assert.equal(ok.joinUrl, "https://radius.earendil.com/j/abcd1234");
   assert.equal(addressesOf({ "x-radius-origin": "javascript:alert(1)" }), null);
+});
+
+test("host-link: 409 占用时 wait 退让到最大退避后改回 replace", () => {
+  const conflict = { kind: "failed", problem: "已有另一连接占用 (409)，等待重试", conflict: true };
+  // 正常关闭 / 首次失败保持 replace
+  assert.equal(nextClaim("replace", { kind: "closed" }, 1000), "replace");
+  assert.equal(nextClaim("wait", { kind: "closed" }, 1000), "replace");
+  // 被同 ID 连接顶替后退让
+  assert.equal(nextClaim("replace", { kind: "replaced" }, 1000), "wait");
+  // wait 状态下 409：退避未到上限仍等待，到上限后尝试 replace 抢回
+  assert.equal(nextClaim("wait", conflict, 1000), "wait");
+  assert.equal(nextClaim("wait", conflict, 16_000), "wait");
+  assert.equal(nextClaim("wait", conflict, 30_000), "replace");
+  // 已是 replace 时 409 保持 replace（继续重试抢占）
+  assert.equal(nextClaim("replace", conflict, 30_000), "replace");
+  // 非 409 的失败不影响 claim
+  assert.equal(nextClaim("wait", { kind: "failed", problem: "超时" }, 30_000), "wait");
 });
 
 test("share 辅助函数：名片提取 ID 与昵称、shell 地址拼接", () => {
@@ -492,7 +509,7 @@ test("remote 隧道 401 自愈：refresh 有效时刷新后重连上线", async 
   let upgradeAttempts = 0;
   const wss = new WebSocketServer({ noServer: true });
   const server = createServer();
-  let seenAuth = [];
+  const seenAuth = [];
   server.on("upgrade", (req, socket, head) => {
     upgradeAttempts += 1;
     seenAuth.push(req.headers.authorization);
