@@ -39,7 +39,7 @@ final class DockDoneBadgeView: NSView {
         let rect = bounds
         NSApp.applicationIconImage?.draw(in: rect)
         let side = min(rect.width, rect.height)
-        let badgeSize = side * 0.44
+        let badgeSize = side * 0.30
         let inset = side * 0.02
         let badge = NSRect(
             x: rect.maxX - badgeSize - inset,

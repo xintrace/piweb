@@ -102,9 +102,9 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 function drawCheckBadge(ctx: CanvasRenderingContext2D): void {
-  const cx = ICON_SIZE * 0.73;
-  const cy = ICON_SIZE * 0.73;
-  const r = ICON_SIZE * 0.235;
+  const cx = ICON_SIZE * 0.76;
+  const cy = ICON_SIZE * 0.76;
+  const r = ICON_SIZE * 0.17;
   // 白底衬圈，把绿标与黑色 π 笔画隔开
   ctx.beginPath();
   ctx.arc(cx, cy, r + ICON_SIZE * 0.05, 0, Math.PI * 2);
