@@ -160,8 +160,8 @@ jobs:
             fi
           elif [[ -s out/notes.md ]]; then
             gh release create "$TAG" out/piweb-*.zip out/latest.json \
-              --title "piweb $TAG" --notes-file out/notes.md
+              --title "$TAG" --notes-file out/notes.md
           else
             gh release create "$TAG" out/piweb-*.zip out/latest.json \
-              --title "piweb $TAG" --generate-notes
+              --title "$TAG" --generate-notes
           fi

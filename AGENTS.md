@@ -22,7 +22,7 @@ chore: bump version to 0.0.2
 
 ## Tags
 
-Release tags MUST follow the `v0.2.2` format: a lowercase `v` prefix followed by the semantic version (`vMAJOR.MINOR.PATCH`), for example `v0.2.1`, `v0.2.2`. Do not use bare versions (`0.2.2`), uppercase `V`, or a different prefix.
+Release tags MUST follow the `v0.2.2` format: a lowercase `v` prefix followed by the semantic version (`vMAJOR.MINOR.PATCH`), for example `v0.2.1`, `v0.2.2`. Do not use bare versions (`0.2.2`), uppercase `V`, or a different prefix. Never prefix tags or release titles with the project name (`piweb-v0.2.2`, `piweb v0.2.2`); release titles must match the bare tag.
 
 ## Fonts
 
