@@ -832,11 +832,13 @@ html.piweb-macos-shell .sb-history {
 }
 .hint {
   max-width: var(--chat-max-width, 1040px); margin: 5px auto 0; padding: 0 3px 0 7px;
-  display: flex; gap: 14px;
+  display: flex; flex-wrap: wrap; gap: 4px 14px;
   font: calc(13px * var(--ui-scale)) var(--font-sans); color: var(--muted);
   font-weight: 300;
 }
-.hint .grow { flex: 1; }
+.hint .grow { flex: 1 1 8px; min-width: 0; }
+/* 快捷键提示不参与压缩，空间不足时整体换行而不是逐字竖排 */
+.hint-keys { flex: none; white-space: nowrap; }
 
 /* ===== 右侧面板 ===== */
 .panel {
