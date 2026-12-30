@@ -1407,29 +1407,6 @@ export function SettingsDialog({
           </div>
           <div className="set-field">
             <div className="set-field-head">
-              <span className="set-field-label">{tr("自动折叠思考与工具")}</span>
-              <HintDot text={tr("开启后，每轮的思考过程与工具调用（如 bash）会合并折叠为一个「思考与工具」组；运行中和已结束的对话都默认收起，点击组头可随时展开。仅保存在当前浏览器。")} />
-            </div>
-            <div className="set-field-control">
-              <div className="set-switch-row">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={autoCollapse}
-                  aria-label={tr("自动折叠思考与工具")}
-                  className={`set-switch ${autoCollapse ? "on" : ""}`}
-                  onClick={() => {
-                    onApplyStation({ autoCollapse: !autoCollapse });
-                    setStationMsg(null);
-                  }}
-                >
-                  <span className="set-switch-knob" />
-                </button>
-              </div>
-            </div>
-          </div>
-          <div className="set-field">
-            <div className="set-field-head">
               <span className="set-field-label">{tr("默认新会话目录")}</span>
               <HintDot text={tr("设置后新建会话默认使用此目录；不设置则默认使用当前会话所在目录。")} />
             </div>
@@ -1485,6 +1462,29 @@ export function SettingsDialog({
               <button type="button" className="set-mini-btn" onClick={() => playDoneSound(true)}>
                 {tr("试听")}
               </button>
+            </div>
+          </div>
+          <div className="set-field">
+            <div className="set-field-head">
+              <span className="set-field-label">{tr("自动折叠思考与工具")}</span>
+              <HintDot text={tr("开启后，每轮的思考过程与工具调用（如 bash）会合并折叠为一个「思考与工具」组；运行中和已结束的对话都默认收起，点击组头可随时展开。仅保存在当前浏览器。")} />
+            </div>
+            <div className="set-field-control">
+              <div className="set-switch-row">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoCollapse}
+                  aria-label={tr("自动折叠思考与工具")}
+                  className={`set-switch ${autoCollapse ? "on" : ""}`}
+                  onClick={() => {
+                    onApplyStation({ autoCollapse: !autoCollapse });
+                    setStationMsg(null);
+                  }}
+                >
+                  <span className="set-switch-knob" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
