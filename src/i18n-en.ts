@@ -70,6 +70,8 @@ export const EN: Record<string, string> = {
   "拖拽或 Shift+滚轮缩放": "Drag or Shift+wheel to zoom",
   "缩放比例": "Zoom level",
   "Mermaid 预览": "Mermaid preview",
+  "全屏": "Fullscreen",
+  "退出全屏": "Exit fullscreen",
   "Mermaid 渲染失败：{msg}": "Mermaid render failed: {msg}",
   "移除": "Remove",
   "移除图片": "Remove image",

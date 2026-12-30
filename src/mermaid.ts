@@ -175,11 +175,12 @@ export function openMermaidLightbox(source: string, svgElement: Element, owner?:
   const fitBtn = makeBtn(t("适应窗口"));
   const sourceBtn = makeBtn(t("查看源码"));
   const copyBtn = makeBtn(t("复制"));
+  const fullBtn = makeBtn(t("全屏"));
   const closeBtn = makeBtn(t("关闭"));
   const zoomGroup = document.createElement("span");
   zoomGroup.className = "mermaid-modal-zoom";
   zoomGroup.append(zoomSlider, zoomVal, fitBtn);
-  actions.append(zoomGroup, sourceBtn, copyBtn, closeBtn);
+  actions.append(zoomGroup, sourceBtn, copyBtn, fullBtn, closeBtn);
   head.append(title, actions);
 
   const body = document.createElement("div");
@@ -206,6 +207,7 @@ export function openMermaidLightbox(source: string, svgElement: Element, owner?:
   let zoom: number | null = null;
   let currentSvg = svgElement as SVGElement;
   let disposed = false;
+  let nativeFullscreen = false;
 
   // 适应窗口时图的实际显示比例：基于固定尺寸的弹层内容区，缩放时弹层大小不变
   const fitScale = () => {
@@ -249,12 +251,60 @@ export function openMermaidLightbox(source: string, svgElement: Element, owner?:
     applyZoom();
   };
 
+  const setFullscreenState = (on: boolean) => {
+    overlay.classList.toggle("is-fullscreen", on);
+    fullBtn.textContent = t(on ? "退出全屏" : "全屏");
+    fullBtn.setAttribute("aria-pressed", String(on));
+    if (zoom === null) applyZoom();
+  };
+
+  const isFullscreen = () =>
+    document.fullscreenElement === overlay || overlay.classList.contains("is-fullscreen");
+
+  const enterFullscreen = async () => {
+    if (typeof overlay.requestFullscreen === "function") {
+      try {
+        await overlay.requestFullscreen();
+        return;
+      } catch {
+        // 浏览器拒绝或环境不支持时退回窗口内全屏
+      }
+    }
+    setFullscreenState(true);
+  };
+
+  const exitFullscreen = async () => {
+    if (document.fullscreenElement === overlay && typeof document.exitFullscreen === "function") {
+      try {
+        await document.exitFullscreen();
+        return;
+      } catch {
+        // 忽略退出失败，继续清掉窗口内全屏状态
+      }
+    }
+    setFullscreenState(false);
+  };
+
+  const onFullscreenChange = () => {
+    if (document.fullscreenElement === overlay) {
+      nativeFullscreen = true;
+      setFullscreenState(true);
+    } else if (nativeFullscreen) {
+      nativeFullscreen = false;
+      setFullscreenState(false);
+    }
+  };
+
   const close = () => {
     if (disposed) return;
     disposed = true;
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("resize", onWindowResize);
     window.removeEventListener(THEME_CHANGE_EVENT, onThemeChange);
+    document.removeEventListener("fullscreenchange", onFullscreenChange);
+    if (document.fullscreenElement === overlay && typeof document.exitFullscreen === "function") {
+      void Promise.resolve(document.exitFullscreen()).catch(() => undefined);
+    }
     overlay.remove();
     if (activeLightboxCleanup === close) {
       activeLightboxCleanup = null;
@@ -269,6 +319,10 @@ export function openMermaidLightbox(source: string, svgElement: Element, owner?:
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.stopPropagation();
+      if (isFullscreen()) {
+        void exitFullscreen();
+        return;
+      }
       close();
       return;
     }
@@ -325,6 +379,10 @@ export function openMermaidLightbox(source: string, svgElement: Element, owner?:
     setZoom(Number(zoomSlider.value) / 100);
   });
   fitBtn.addEventListener("click", () => setZoom(null));
+  fullBtn.addEventListener("click", () => {
+    if (isFullscreen()) void exitFullscreen();
+    else void enterFullscreen();
+  });
   overlay.addEventListener("wheel", onWheel, { passive: false });
   applyZoom();
 
@@ -348,6 +406,7 @@ export function openMermaidLightbox(source: string, svgElement: Element, owner?:
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("resize", onWindowResize);
   window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
+  document.addEventListener("fullscreenchange", onFullscreenChange);
 
   activeLightboxCleanup = close;
   closeBtn.focus();
