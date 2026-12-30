@@ -13,12 +13,57 @@
 import AppKit
 import Darwin
 import Foundation
+import SystemConfiguration
 import UserNotifications
 import WebKit
 
 let appName = "Pi Web"
 let defaultPort = 30142
 let minNodeMajor = 20
+
+/// 读取 macOS 系统代理设置（系统设置 → 网络 → 代理），转换为 Node 可用的环境变量。
+/// Node 的 fetch 不会自动使用系统代理，需要同时设置 NODE_USE_ENV_PROXY=1 才会生效。
+func systemProxyEnvironment() -> [String: String] {
+    guard let settings = SCDynamicStoreCopyProxies(nil) as? [String: Any] else { return [:] }
+    func intValue(_ key: String) -> Int {
+        if let n = settings[key] as? NSNumber { return n.intValue }
+        if let s = settings[key] as? String, let n = Int(s) { return n }
+        return 0
+    }
+    func stringValue(_ key: String) -> String {
+        return (settings[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+    func proxyURL(enableKey: String, hostKey: String, portKey: String) -> String? {
+        guard intValue(enableKey) == 1 else { return nil }
+        let host = stringValue(hostKey)
+        let port = intValue(portKey)
+        guard !host.isEmpty, port > 0 else { return nil }
+        return "http://\(host):\(port)"
+    }
+    var env: [String: String] = [:]
+    if let https = proxyURL(enableKey: "HTTPSEnable", hostKey: "HTTPSProxy", portKey: "HTTPSPort") {
+        env["HTTPS_PROXY"] = https
+    }
+    if let http = proxyURL(enableKey: "HTTPEnable", hostKey: "HTTPProxy", portKey: "HTTPPort") {
+        env["HTTP_PROXY"] = http
+    }
+    guard !env.isEmpty else { return [:] }
+    var noProxy = ["localhost", "127.0.0.1"]
+    if let exceptions = settings["ExceptionsList"] as? [String] {
+        for raw in exceptions {
+            let item = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if item.isEmpty || item == "<local>" { continue }
+            // NO_PROXY 用前导点表示域名后缀，系统代理的忽略列表用 *.local 这种写法
+            if item.hasPrefix("*.") {
+                noProxy.append(String(item.dropFirst()))
+            } else {
+                noProxy.append(item)
+            }
+        }
+    }
+    env["NO_PROXY"] = noProxy.joined(separator: ",")
+    return env
+}
 
 /// 避免 WKUserContentController 强持有 AppDelegate 造成循环引用
 final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
@@ -504,6 +549,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         env["PIWEB_DESKTOP"] = "1"
         env["PIWEB_APP_PATH"] = Bundle.main.bundlePath
         env["PIWEB_LAUNCHER_PID"] = String(ProcessInfo.processInfo.processIdentifier)
+        // 从 Finder 启动的 app 拿不到终端里的代理环境变量；注入系统代理并开启 Node 的
+        // NODE_USE_ENV_PROXY，否则在线更新等出网请求会直连并报 "fetch failed"。
+        let hasProxyEnv = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"].contains {
+            !(env[$0] ?? "").isEmpty
+        }
+        if !hasProxyEnv {
+            for (key, value) in systemProxyEnvironment() where env[key] == nil {
+                env[key] = value
+            }
+        }
+        if env["NODE_USE_ENV_PROXY"] == nil,
+           !(env["HTTPS_PROXY"] ?? "").isEmpty || !(env["HTTP_PROXY"] ?? "").isEmpty {
+            env["NODE_USE_ENV_PROXY"] = "1"
+        }
         process.environment = env
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = log

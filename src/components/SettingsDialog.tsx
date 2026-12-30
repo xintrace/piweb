@@ -53,7 +53,6 @@ import {
   clampFontSize,
   clampTerminalFontSize,
   clampUiFontSize,
-  uiFontScale,
   readThemePreference,
   THEME_META,
   type StationPrefsPatch,
@@ -1316,70 +1315,6 @@ export function SettingsDialog({
               </div>
             </div>
           </div>
-          <RangeSetting
-            label="界面字号"
-            hint="整体缩放侧栏、工具栏、设置等界面文字（12–18px）；聊天正文与终端由各自字号单独控制。"
-            min={UI_FONT_SIZE_MIN}
-            max={UI_FONT_SIZE_MAX}
-            step={1}
-            value={uiFontSize}
-            defaultValue={UI_FONT_SIZE_DEFAULT}
-            preview={(next) => {
-              document.documentElement.style.setProperty("--ui-scale", String(uiFontScale(next)));
-            }}
-            onCommit={(next) => {
-              onApplyStation({ uiFontSize: clampUiFontSize(next) });
-              setStationMsg(null);
-            }}
-          />
-          <RangeSetting
-            label="正文字号"
-            hint="调整消息正文 Markdown 与聊天气泡字号（12–20px）。"
-            min={FONT_SIZE_MIN}
-            max={FONT_SIZE_MAX}
-            step={1}
-            value={fontSize}
-            defaultValue={FONT_SIZE_DEFAULT}
-            preview={(next) => {
-              document.documentElement.style.setProperty("--chat-font-size", `${next}px`);
-            }}
-            onCommit={(next) => {
-              onApplyStation({ fontSize: clampFontSize(next) });
-              setStationMsg(null);
-            }}
-          />
-          <RangeSetting
-            label="终端字号"
-            hint="调整终端文字大小（10–20px），修改后终端会自动重排。"
-            min={TERMINAL_FONT_SIZE_MIN}
-            max={TERMINAL_FONT_SIZE_MAX}
-            step={1}
-            value={terminalFontSize}
-            defaultValue={TERMINAL_FONT_SIZE_DEFAULT}
-            preview={(next) => {
-              window.dispatchEvent(new CustomEvent("piweb:terminal-font-preview", { detail: { fontSize: next } }));
-            }}
-            onCommit={(next) => {
-              onApplyStation({ terminalFontSize: clampTerminalFontSize(next) });
-              setStationMsg(null);
-            }}
-          />
-          <RangeSetting
-            label="内容最大宽度"
-            hint="调整消息流与输入框列的最大宽度（720–1440px）。"
-            min={CHAT_WIDTH_MIN}
-            max={CHAT_WIDTH_MAX}
-            step={20}
-            value={chatWidth}
-            defaultValue={CHAT_WIDTH_DEFAULT}
-            preview={(next) => {
-              document.documentElement.style.setProperty("--chat-max-width", `${next}px`);
-            }}
-            onCommit={(next) => {
-              onApplyStation({ chatWidth: clampChatWidth(next) });
-              setStationMsg(null);
-            }}
-          />
           <div className="set-field">
             <div className="set-field-head">
               <span className="set-field-label">{tr("界面语言")}</span>
@@ -1398,6 +1333,58 @@ export function SettingsDialog({
               />
             </div>
           </div>
+          <NumberSetting
+            label="界面字号"
+            hint="整体缩放侧栏、工具栏、设置等界面文字（12–18px）；聊天正文与终端由各自字号单独控制。"
+            min={UI_FONT_SIZE_MIN}
+            max={UI_FONT_SIZE_MAX}
+            step={1}
+            value={uiFontSize}
+            defaultValue={UI_FONT_SIZE_DEFAULT}
+            onCommit={(next) => {
+              onApplyStation({ uiFontSize: clampUiFontSize(next) });
+              setStationMsg(null);
+            }}
+          />
+          <NumberSetting
+            label="正文字号"
+            hint="调整消息正文 Markdown 与聊天气泡字号（12–20px）。"
+            min={FONT_SIZE_MIN}
+            max={FONT_SIZE_MAX}
+            step={1}
+            value={fontSize}
+            defaultValue={FONT_SIZE_DEFAULT}
+            onCommit={(next) => {
+              onApplyStation({ fontSize: clampFontSize(next) });
+              setStationMsg(null);
+            }}
+          />
+          <NumberSetting
+            label="内容最大宽度"
+            hint="调整消息流与输入框列的最大宽度（720–1440px）。"
+            min={CHAT_WIDTH_MIN}
+            max={CHAT_WIDTH_MAX}
+            step={20}
+            value={chatWidth}
+            defaultValue={CHAT_WIDTH_DEFAULT}
+            onCommit={(next) => {
+              onApplyStation({ chatWidth: clampChatWidth(next) });
+              setStationMsg(null);
+            }}
+          />
+          <NumberSetting
+            label="终端字号"
+            hint="调整终端文字大小（10–20px），修改后终端会自动重排。"
+            min={TERMINAL_FONT_SIZE_MIN}
+            max={TERMINAL_FONT_SIZE_MAX}
+            step={1}
+            value={terminalFontSize}
+            defaultValue={TERMINAL_FONT_SIZE_DEFAULT}
+            onCommit={(next) => {
+              onApplyStation({ terminalFontSize: clampTerminalFontSize(next) });
+              setStationMsg(null);
+            }}
+          />
           <div className="set-field">
             <div className="set-field-head">
               <span className="set-field-label">{tr("代码块自动换行")}</span>
@@ -1416,6 +1403,29 @@ export function SettingsDialog({
                 }}
                 ariaLabel={tr("代码块自动换行")}
               />
+            </div>
+          </div>
+          <div className="set-field">
+            <div className="set-field-head">
+              <span className="set-field-label">{tr("自动折叠思考与工具")}</span>
+              <HintDot text={tr("开启后，每轮的思考过程与工具调用（如 bash）会合并折叠为一个「思考与工具」组；运行中和已结束的对话都默认收起，点击组头可随时展开。仅保存在当前浏览器。")} />
+            </div>
+            <div className="set-field-control">
+              <div className="set-switch-row">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoCollapse}
+                  aria-label={tr("自动折叠思考与工具")}
+                  className={`set-switch ${autoCollapse ? "on" : ""}`}
+                  onClick={() => {
+                    onApplyStation({ autoCollapse: !autoCollapse });
+                    setStationMsg(null);
+                  }}
+                >
+                  <span className="set-switch-knob" />
+                </button>
+              </div>
             </div>
           </div>
           <div className="set-field">
@@ -1475,29 +1485,6 @@ export function SettingsDialog({
               <button type="button" className="set-mini-btn" onClick={() => playDoneSound(true)}>
                 {tr("试听")}
               </button>
-            </div>
-          </div>
-          <div className="set-field">
-            <div className="set-field-head">
-              <span className="set-field-label">{tr("自动折叠思考与工具")}</span>
-              <HintDot text={tr("开启后，每轮的思考过程与工具调用（如 bash）会合并折叠为一个「思考与工具」组；运行中和已结束的对话都默认收起，点击组头可随时展开。仅保存在当前浏览器。")} />
-            </div>
-            <div className="set-field-control">
-              <div className="set-switch-row">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={autoCollapse}
-                  aria-label={tr("自动折叠思考与工具")}
-                  className={`set-switch ${autoCollapse ? "on" : ""}`}
-                  onClick={() => {
-                    onApplyStation({ autoCollapse: !autoCollapse });
-                    setStationMsg(null);
-                  }}
-                >
-                  <span className="set-switch-knob" />
-                </button>
-              </div>
             </div>
           </div>
         </div>
@@ -1924,7 +1911,7 @@ export function SettingsDialog({
   );
 }
 
-interface RangeSettingProps {
+interface NumberSettingProps {
   label: string;
   hint: string;
   min: number;
@@ -1932,17 +1919,12 @@ interface RangeSettingProps {
   step: number;
   value: number;
   defaultValue: number;
-  /** 拖动过程中实时预览（只改 DOM/CSS 变量或派发事件，不触发全局 React 重渲染与持久化） */
-  preview: (value: number) => void;
-  /** 松手或键盘步进时提交，持久化并更新全局状态 */
+  /** 步进、键入或重置后提交，持久化并更新全局状态 */
   onCommit: (value: number) => void;
 }
 
-/**
- * 滑块设置项：拖动过程仅更新自身数值与轻量 DOM 预览，松手才提交。
- * 避免每帧 onApplyStation 导致整个 App 重渲染、同步写 localStorage 与终端 fit 卡顿。
- */
-function RangeSetting({
+/** 数字步进设置项：− [数字] px + 与重置，替代滑块 */
+function NumberSetting({
   label,
   hint,
   min,
@@ -1950,16 +1932,13 @@ function RangeSetting({
   step,
   value,
   defaultValue,
-  preview,
   onCommit,
-}: RangeSettingProps) {
+}: NumberSettingProps) {
   const tr = useT();
-  const [draft, setDraft] = useState(value);
-  const draggingRef = useRef(false);
-  const draftRef = useRef(value);
+  // 输入框文本单独保存，允许键入中间态（如清空后重新输入），失焦或回车时再提交
+  const [text, setText] = useState(String(value));
   const committedRef = useRef(value);
-  const previewRef = useRef(preview);
-  previewRef.current = preview;
+  const skipBlurCommitRef = useRef(false);
   const valueRef = useRef(value);
   valueRef.current = value;
   const onCommitRef = useRef(onCommit);
@@ -1967,46 +1946,33 @@ function RangeSetting({
 
   useEffect(() => {
     committedRef.current = value;
-    if (!draggingRef.current) {
-      draftRef.current = value;
-      setDraft(value);
-    }
+    setText(String(value));
   }, [value]);
 
-  function endDrag(commitIt: boolean) {
-    if (!draggingRef.current) return;
-    draggingRef.current = false;
-    const next = draftRef.current;
-    if (commitIt) {
-      committedRef.current = next;
-      if (next !== valueRef.current) onCommitRef.current(next);
-    } else {
-      draftRef.current = committedRef.current;
-      setDraft(committedRef.current);
-      previewRef.current(committedRef.current);
+  function clampToRange(next: number): number {
+    const clamped = Math.min(max, Math.max(min, next));
+    return Math.round(clamped / step) * step;
+  }
+
+  function commit(next: number) {
+    const clamped = clampToRange(next);
+    committedRef.current = clamped;
+    setText(String(clamped));
+    if (clamped !== valueRef.current) onCommitRef.current(clamped);
+  }
+
+  function commitText() {
+    const parsed = Number(text);
+    if (text.trim() === "" || !Number.isFinite(parsed)) {
+      setText(String(committedRef.current));
+      return;
     }
+    commit(parsed);
   }
 
-  useEffect(() => {
-    const onUp = () => endDrag(true);
-    const onBlur = () => endDrag(true);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, []);
-
-  function applyDraft(next: number) {
-    const clamped = Math.min(max, Math.max(min, Math.round(next / step) * step));
-    draftRef.current = clamped;
-    setDraft(clamped);
+  function stepBy(delta: number) {
+    commit(committedRef.current + delta);
   }
-
-  const pct = max > min ? ((draft - min) / (max - min)) * 100 : 0;
 
   return (
     <div className="set-field">
@@ -2014,54 +1980,60 @@ function RangeSetting({
         <span className="set-field-label">{tr(label)}</span>
         <HintDot text={tr(hint)} />
       </div>
-      <div className="set-field-control set-range-control">
+      <div className="set-field-control set-stepper-control">
+        <button
+          type="button"
+          className="set-step-btn"
+          disabled={value <= min}
+          aria-label={`${tr("减小")} ${tr(label)}`}
+          onClick={() => stepBy(-step)}
+        >
+          −
+        </button>
         <input
-          type="range"
+          type="number"
+          className="set-step-input"
+          inputMode="numeric"
           min={min}
           max={max}
           step={step}
-          value={draft}
-          style={{ "--range-pct": `${pct}%` } as CSSProperties}
-          onPointerDown={() => {
-            draggingRef.current = true;
-            draftRef.current = draft;
-          }}
-          onChange={(e) => {
-            const next = Number(e.target.value);
-            if (draggingRef.current) {
-              applyDraft(next);
-              previewRef.current(next);
-            } else {
-              // 键盘方向键 / 直接改值：立即生效提交
-              draftRef.current = next;
-              setDraft(next);
-              committedRef.current = next;
-              onCommit(next);
+          value={text}
+          aria-label={tr(label)}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => {
+            if (skipBlurCommitRef.current) {
+              skipBlurCommitRef.current = false;
+              return;
             }
+            commitText();
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape" && draggingRef.current) {
+            if (e.key === "Enter") {
               e.preventDefault();
-              endDrag(false);
-            } else if (e.key === "Enter") {
+              commitText();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              skipBlurCommitRef.current = true;
+              setText(String(committedRef.current));
               e.currentTarget.blur();
             }
           }}
-          onBlur={() => {
-            if (draggingRef.current) endDrag(true);
-          }}
-          aria-label={tr(label)}
         />
-        <output className="set-range-value">{draft}px</output>
+        <span className="set-step-unit">px</span>
         <button
           type="button"
-          className="set-mini-btn"
+          className="set-step-btn"
+          disabled={value >= max}
+          aria-label={`${tr("增大")} ${tr(label)}`}
+          onClick={() => stepBy(step)}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="set-mini-btn set-step-reset"
           disabled={value === defaultValue}
-          onClick={() => {
-            draftRef.current = defaultValue;
-            setDraft(defaultValue);
-            if (value !== defaultValue) onCommit(defaultValue);
-          }}
+          onClick={() => commit(defaultValue)}
         >
           {tr("重置")}
         </button>

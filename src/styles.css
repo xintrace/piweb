@@ -281,40 +281,30 @@
 :is([data-theme="dark"], [data-scheme="dark"]) .hljs-deletion { color: #ff8a8a; background: rgba(255, 138, 138, .12); }
 :is([data-theme="dark"], [data-scheme="dark"]) .term-host .xterm-viewport { background: var(--term-bg, #1e1f24) !important; }
 
-.set-range-control { gap: 10px; align-items: center; }
-.set-range-control input[type="range"] {
-  flex: 1; min-width: 64px; height: 22px; margin: 0; appearance: none; -webkit-appearance: none;
-  background: transparent; cursor: pointer;
+.set-stepper-control { gap: 8px; align-items: center; justify-content: flex-end; }
+.set-step-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0;
+  font-size: calc(16px * var(--ui-scale)); line-height: 1;
+  color: var(--text); background: var(--subtle-bg);
+  border: 1px solid var(--line); border-radius: 7px;
+  transition: background .1s, border-color .1s, color .1s;
 }
-.set-range-control input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px; border-radius: 999px;
-  background: linear-gradient(to right, var(--text) 0 var(--range-pct, 50%), var(--line) var(--range-pct, 50%) 100%);
+.set-step-btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--line-strong); }
+.set-step-btn:disabled { color: var(--faint); opacity: .5; cursor: default; }
+.set-dialog .set-field-control.set-stepper-control input.set-step-input {
+  flex: none; width: 76px; height: 32px; padding: 0 8px;
+  text-align: center; font-variant-numeric: tabular-nums;
+  font: calc(14px * var(--ui-scale)) var(--font-sans); color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 7px;
+  -moz-appearance: textfield;
 }
-.set-range-control input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none;
-  width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
-  background: var(--panel); border: 2px solid var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .15);
+.set-dialog .set-field-control.set-stepper-control input.set-step-input::-webkit-outer-spin-button,
+.set-dialog .set-field-control.set-stepper-control input.set-step-input::-webkit-inner-spin-button {
+  -webkit-appearance: none; appearance: none; margin: 0;
 }
-.set-range-control input[type="range"]::-moz-range-track {
-  height: 4px; border-radius: 999px; background: var(--line);
-}
-.set-range-control input[type="range"]::-moz-range-progress {
-  height: 4px; border-radius: 999px; background: var(--text);
-}
-.set-range-control input[type="range"]::-moz-range-thumb {
-  width: 10px; height: 10px; border-radius: 50%; background: var(--panel); border: 2px solid var(--text);
-}
-.set-range-control input[type="range"]:focus-visible {
-  outline: none;
-}
-.set-range-control input[type="range"]:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px var(--blue-soft);
-}
-.set-range-value {
-  min-width: 48px; text-align: right; font-variant-numeric: tabular-nums;
-  font: calc(13px * var(--ui-scale)) var(--font-mono); color: var(--text);
-}
+.set-step-unit { flex: none; font-size: calc(13px * var(--ui-scale)); color: var(--faint); }
+.set-step-reset { margin-left: 4px; }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -832,8 +822,8 @@ html.piweb-macos-shell .sb-history {
 .panel.open { border-left-color: var(--line); }
 .panel:not(.open) { pointer-events: none; width: 0; }
 .panel > .panel-head, .panel > .panel-body { min-width: var(--panel-w, 300px); }
-.panel-head { flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--line-soft); }
-.panel-head .tabs { flex: 1; min-width: 0; border-bottom: 0; padding-right: 0; scrollbar-width: none; }
+.panel-head { flex: none; display: flex; align-items: center; padding-top: 8px; border-bottom: 1px solid var(--line-soft); }
+.panel-head .tabs { flex: 0 1 auto; min-width: 0; border-bottom: 0; padding: 0 0 0 4px; scrollbar-width: none; }
 .panel-head .tabs::-webkit-scrollbar { display: none; }
 .panel-close { flex: none; margin: 0 6px 0 0; }
 /* 右侧面板：可开关的页签与面板菜单 */
@@ -854,6 +844,8 @@ html.piweb-macos-shell .sb-history {
 .panel-tab:hover .tab-close, .panel-tab.active .tab-close { opacity: 1; }
 .tab-close:hover { color: var(--text); background: var(--bg-hover); }
 .panel-menu-btn { flex: none; margin: 0 2px 0 0; }
+.panel-add-btn { margin: 0 2px 0 4px; }
+.panel-head-spacer { flex: 1; min-width: 0; }
 .panel-menu { min-width: 168px; }
 .panel-menu-item.on { color: var(--text); }
 .panel-menu-item .ctx-menu-count { margin-left: 0; padding-left: 6px; }
@@ -1389,6 +1381,17 @@ html.piweb-macos-shell .sb-history {
   display: flex;
   justify-content: flex-start;
 }
+/* 在消息流内部（随聊天整体滚动）：对齐 .stream 左缘，不再预留 rail 宽度 */
+.stream .ui-request-slot {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  justify-content: flex-start;
+}
+.stream .ui-request-column {
+  max-width: 100%;
+  justify-content: flex-start;
+}
 .ui-request.ui-request-select,
 .ui-request.ui-request-input,
 .ui-request.ui-request-confirm {
@@ -1407,6 +1410,37 @@ html.piweb-macos-shell .sb-history {
 }
 .ui-request-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .ui-request-heading { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.ui-request-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ui-request-progress-count {
+  font-family: var(--font-mono);
+  font-size: calc(10.5px * var(--ui-scale));
+  color: var(--muted);
+}
+.ui-request-steps {
+  display: flex; flex-wrap: wrap; gap: 5px;
+  margin-top: 9px;
+}
+.ui-request-step {
+  min-width: 22px; height: 22px; padding: 0 5px;
+  border-radius: 6px; border: 1px solid var(--line);
+  background: transparent; color: var(--muted);
+  font-family: var(--font-mono); font-size: calc(11px * var(--ui-scale));
+  cursor: pointer;
+}
+.ui-request-step.current {
+  background: var(--accent-solid); border-color: var(--accent-solid); color: #fff;
+}
+.ui-request-step:disabled { opacity: .45; cursor: default; }
+.ui-request-step:not(:disabled):hover { border-color: var(--line-strong); color: var(--text); }
+.ui-request-step.current:hover { color: #fff; }
+.ui-request-option-index.checkbox { border-radius: 5px; }
+.ui-request-option-btn.active .ui-request-option-index.checkbox {
+  background: var(--accent-solid); color: #fff;
+}
+.ui-request-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft);
+}
 .ui-request-badge {
   align-self: flex-start;
   padding: 2px 7px;
@@ -5139,7 +5173,8 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
   .panel:not(.open) { width: 0; }
   .panel > .panel-head, .panel > .panel-body { min-width: 0; }
   .panel-resizer { display: none; }
-  .panel-head .tabs { padding: 6px 8px 0; }
+  .panel-head { padding-top: 6px; }
+  .panel-head .tabs { padding: 0 0 0 4px; }
   .tab { padding: 9px 12px 10px; font-size: calc(13px * var(--ui-scale)); }
   .pane { padding: 12px; }
   .folder { padding: 12px 4px 4px; }
@@ -6399,9 +6434,9 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
   .set-fields-station .set-field > .set-field-control { max-width: none; }
   .set-fields-station .set-field-control > .set-select { flex: 1 1 auto; width: auto; }
   .set-fields-station .set-field-control > input[list] { flex: 1 1 180px; }
-  .set-range-control input[type="range"] { min-height: 32px; }
-  .set-range-value { min-width: 46px; font-size: calc(12.5px * var(--ui-scale)); }
-  .set-range-control .set-mini-btn { height: 34px; }
+  .set-step-btn { width: 34px; height: 34px; }
+  .set-dialog .set-field-control.set-stepper-control input.set-step-input { width: 76px; height: 34px; font-size: calc(15px * var(--ui-scale)); }
+  .set-step-reset { height: 34px; }
 
   /* 输入与触摸目标 */
   .set-dialog .set-select-trigger,

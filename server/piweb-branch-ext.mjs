@@ -3,6 +3,8 @@
 // 同时把被替换掉的旧分支从会话树里裁剪掉：编辑重发是「替换」而非「分叉」，
 // 否则每次编辑都会在分支切换菜单里多留一条旧分支。
 
+import { installQuestionnaireOverride } from "./piweb-questionnaire-ext.mjs";
+
 // 把会话树裁剪到当前 leaf 所在的祖先链，删除其它所有条目（含被编辑消息及其旧回复）。
 // 直接操作 pi SessionManager 的内部条目并重写文件，保证 host 内存与磁盘一致。
 function pruneToCurrentLeaf(ctx) {
@@ -33,6 +35,7 @@ function pruneToCurrentLeaf(ctx) {
 }
 
 export default function piwebBranchExtension(pi) {
+  installQuestionnaireOverride(pi);
   pi.registerCommand("piweb:branch", {
     description: "piweb internal: branch from the parent of a user message",
     handler: async (args, ctx) => {

@@ -70,3 +70,29 @@ test("parseUiSelectRequest: 非插件格式的纯文本选项也能展示", () =
     ],
   );
 });
+
+test("parseUiSelectRequest: 解析 piweb 问卷进度标记并剥离标记行", async () => {
+  const { parseUiSelectRequest, uiPrevToken, uiGotoToken, uiMultiToken } = await import("../src/uiRequest.ts");
+  const title = [
+    'pwq:{"q":1,"total":3,"m":1,"s":[0,2],"t":"补充","r":2}',
+    "[主题] 想开启哪些功能？",
+    "",
+    "--- 1. 甲 preview ---",
+    "预览内容",
+  ].join("\n");
+  const view = parseUiSelectRequest(title, ["1. 甲 — 说明甲", "2. 乙 — 说明乙", "3. Type something."]);
+  assert.deepEqual(view.progress, { q: 1, total: 3, multi: true, sel: [0, 2], text: "补充", picked: -1, maxReach: 2 });
+  assert.equal(view.header, "主题");
+  assert.equal(view.question, "想开启哪些功能？");
+  assert.equal(view.options[0].preview, "预览内容");
+  assert.equal(view.options[2].freeText, true);
+
+  // 非 piweb 普通 select 不受影响
+  const plain = parseUiSelectRequest("普通标题", ["a", "b"]);
+  assert.equal(plain.progress, null);
+  assert.equal(plain.question, "普通标题");
+
+  assert.equal(uiPrevToken(), "__piweb_qc__:prev");
+  assert.equal(uiGotoToken(2), "__piweb_qc__:goto:2");
+  assert.ok(uiMultiToken([1, 3], "abc").includes('"text":"abc"'));
+});

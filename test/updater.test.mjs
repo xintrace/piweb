@@ -12,6 +12,7 @@ import {
   buildWindowsUpdateScript,
   createUpdater,
   defaultUpdateDir,
+  describeUpdateError,
 } from "../server/updater.mjs";
 import { assetKeyForFile, buildUpdateManifest } from "../packaging/update-manifest.mjs";
 
@@ -116,6 +117,23 @@ test("update scripts: 路径正确转义并携带进程 pid", () => {
   assert.match(win, /\$serverPid = 444/);
   assert.match(win, /Start-Process -FilePath \$exe\.FullName/);
   assert.match(win, /Move-Item -LiteralPath \$backup -Destination \$app/);
+});
+
+test("describeUpdateError: 把 fetch failed 展开为带底层原因的可读提示", () => {
+  const timeout = Object.assign(new TypeError("fetch failed"), {
+    cause: Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+  });
+  assert.match(describeUpdateError(timeout), /UND_ERR_CONNECT_TIMEOUT/);
+  assert.match(describeUpdateError(timeout), /检查网络或代理/);
+
+  const refused = Object.assign(new TypeError("fetch failed"), {
+    cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+  });
+  assert.match(describeUpdateError(refused), /ECONNREFUSED/);
+
+  assert.equal(describeUpdateError(new Error("更新包完整性校验失败")), "更新包完整性校验失败");
+  const unknownCause = Object.assign(new TypeError("fetch failed"), { cause: new Error("boom") });
+  assert.equal(describeUpdateError(unknownCause), "fetch failed（boom）");
 });
 
 test("defaultUpdateDir: 跟随平台规范路径并支持 PIWEB_UPDATE_DIR 覆盖", () => {

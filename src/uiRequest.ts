@@ -19,11 +19,74 @@ export interface UiSelectOption {
   preview?: string;
 }
 
+export interface UiQuestionnaireProgress {
+  /** 0 起始的当前题号 */
+  q: number;
+  total: number;
+  /** 当前题是否多选 */
+  multi: boolean;
+  /** 多选已勾选的选项下标（0 起始，用于回改预填） */
+  sel: number[];
+  /** 已输入的自定义文本（用于回改预填） */
+  text: string;
+  /** 单选已选中的选项下标（0 起始，-1 表示未选/自定义） */
+  picked: number;
+  /** 进度条允许回跳的最大题号（0 起始，含下一道未答题） */
+  maxReach: number;
+}
+
 export interface UiSelectView {
   /** 题干前缀，如 `[填写草稿]` 中的 `填写草稿` */
   header: string;
   question: string;
   options: UiSelectOption[];
+  /** piweb 问卷包装器注入的进度与导航元数据；普通扩展 select 为 null */
+  progress: UiQuestionnaireProgress | null;
+}
+
+const PWQ_MARKER = /^pwq:(\{.*\})$/;
+const CONTROL_PREFIX = "__piweb_qc__:";
+
+export function uiPrevToken(): string {
+  return `${CONTROL_PREFIX}prev`;
+}
+
+export function uiGotoToken(index: number): string {
+  return `${CONTROL_PREFIX}goto:${index}`;
+}
+
+export function uiMultiToken(sel: number[], text = ""): string {
+  return `${CONTROL_PREFIX}multi:${JSON.stringify({ sel, text })}`;
+}
+
+function stripQuestionnaireMarker(title: string): { progress: UiQuestionnaireProgress | null; body: string } {
+  const normalized = title.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  for (let i = 0; i < lines.length && i < 3; i++) {
+    const m = PWQ_MARKER.exec(lines[i].trim());
+    if (!m) continue;
+    try {
+      const d = JSON.parse(m[1]) as Record<string, unknown>;
+      if (typeof d.q === "number" && typeof d.total === "number" && d.total > 0) {
+        lines.splice(i, 1);
+        return {
+          progress: {
+            q: d.q,
+            total: d.total,
+            multi: Boolean(d.m),
+            sel: Array.isArray(d.s) ? (d.s.filter((n) => typeof n === "number" && n >= 0) as number[]) : [],
+            text: typeof d.t === "string" ? d.t : "",
+            picked: typeof d.p === "number" && d.p >= 0 ? d.p : -1,
+            maxReach: typeof d.r === "number" && d.r >= d.q ? d.r : d.q,
+          },
+          body: lines.join("\n"),
+        };
+      }
+    } catch {
+      return { progress: null, body: normalized };
+    }
+  }
+  return { progress: null, body: normalized };
 }
 
 const PREVIEW_HEADER = /^---\s*(\d+)\.\s*(.*?)\s+preview\s*---\s*$/;
@@ -31,7 +94,8 @@ const RECOMMENDED_SUFFIX = /\s*[（(]\s*(?:Recommended|推荐)\s*[)）]\s*$/i;
 const FREE_TEXT_LABEL = /^(?:type something|type your own answer|输入内容|输入其他内容|其他内容)[.。]?$/i;
 
 export function parseUiSelectRequest(title: string, rawOptions: string[]): UiSelectView {
-  const lines = title.replace(/\r\n?/g, "\n").split("\n");
+  const stripped = stripQuestionnaireMarker(title);
+  const lines = stripped.body.split("\n");
   const promptLines: string[] = [];
   const previews = new Map<number, string>();
   let previewIndex: number | null = null;
@@ -71,7 +135,7 @@ export function parseUiSelectRequest(title: string, rawOptions: string[]): UiSel
     return preview ? { ...option, preview } : option;
   });
 
-  return { header, question, options };
+  return { header, question, options, progress: stripped.progress };
 }
 
 function parseUiSelectOption(raw: string, fallbackIndex: number): UiSelectOption {

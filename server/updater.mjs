@@ -74,6 +74,30 @@ async function exists(path) {
   }
 }
 
+/** 把 undici 的 "fetch failed" 展开为带底层原因的提示，便于判断是网络还是代理问题 */
+export function describeUpdateError(err) {
+  const message = String(err?.message ?? err);
+  const cause = err?.cause;
+  if (!cause) return message;
+  const code = typeof cause.code === "string" ? cause.code : "";
+  const networkCodes = new Set([
+    "UND_ERR_CONNECT_TIMEOUT",
+    "UND_ERR_HEADERS_TIMEOUT",
+    "UND_ERR_BODY_TIMEOUT",
+    "UND_ERR_SOCKET",
+    "ETIMEDOUT",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "ENOTFOUND",
+    "EAI_AGAIN",
+  ]);
+  if (networkCodes.has(code)) {
+    return `${message}（${code}：无法连接更新服务器，请检查网络或代理设置）`;
+  }
+  const detail = typeof cause.message === "string" && cause.message && cause.message !== message ? cause.message : code;
+  return detail ? `${message}（${detail}）` : message;
+}
+
 /** 在解压目录里找到可替换的新应用，并校验其版本号 */
 async function findExtractedApp(stagingDir, platform, expectedVersion) {
   const entries = await readdir(stagingDir, { withFileTypes: true });
@@ -316,7 +340,7 @@ export function createUpdater(options = {}) {
       pending = { asset, version, packageRoot };
       setState({ phase: "ready", error: null });
     } catch (err) {
-      const message = String(err?.message ?? err);
+      const message = describeUpdateError(err);
       console.warn(`[piweb update] ${message}`);
       setState({ phase: "error", error: message });
       await rm(zipPath, { force: true }).catch(() => {});

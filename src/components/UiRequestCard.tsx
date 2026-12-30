@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RpcRecord } from "../api";
 import { useT } from "../i18n";
-import { parseUiSelectRequest } from "../uiRequest";
+import { parseUiSelectRequest, uiGotoToken, uiMultiToken, uiPrevToken } from "../uiRequest";
 
 export interface UiRequestCardProps {
   request: RpcRecord;
@@ -19,13 +19,23 @@ export function UiRequestCard({ request, input, onInputChange, onAnswer }: UiReq
   const tr = useT();
   const [customOpen, setCustomOpen] = useState(false);
   const [customText, setCustomText] = useState("");
+  const [checked, setChecked] = useState<number[] | null>(null);
   const customInputRef = useRef<HTMLInputElement>(null);
 
-  // 切换到新的请求（同一问卷的下一题）时重置内联输入状态
+  // 切换到新的请求（同一问卷的下一题或回改上一题）时重置/预填内联输入与勾选状态
   useEffect(() => {
-    setCustomOpen(false);
-    setCustomText("");
-  }, [request.id, request.method]);
+    const rawTitle = typeof request.title === "string" ? request.title : "";
+    const rawOpts = Array.isArray(request.options) ? (request.options as string[]) : [];
+    const p = request.method === "select" ? parseUiSelectRequest(rawTitle, rawOpts).progress : null;
+    if (p && p.text && !p.multi) {
+      setCustomOpen(true);
+      setCustomText(p.text);
+    } else {
+      setCustomOpen(false);
+      setCustomText(p?.multi ? p.text : "");
+    }
+    setChecked(null);
+  }, [request.id, request.method, request.title, request.options]);
 
   useEffect(() => {
     if (customOpen) customInputRef.current?.focus();
@@ -58,6 +68,20 @@ export function UiRequestCard({ request, input, onInputChange, onAnswer }: UiReq
     const rawOptions = Array.isArray(request.options) ? (request.options as string[]) : [];
     const view = parseUiSelectRequest(title, rawOptions);
     const firstPreview = view.options.find((o) => o.preview);
+    const progress = view.progress;
+    // null 表示用户尚未触碰勾选，此时用 progress.sel 预填；用户清空所有勾选后 checked 为 [] 也不会回退
+    const effectiveChecked = checked ?? progress?.sel ?? [];
+
+    const toggleCheck = (idx: number) => {
+      const cur = new Set(effectiveChecked);
+      if (cur.has(idx)) cur.delete(idx);
+      else cur.add(idx);
+      setChecked([...cur].sort((a, b) => a - b));
+    };
+
+    const submitMulti = () => {
+      void onAnswer({ value: uiMultiToken(effectiveChecked, customText) });
+    };
 
     const submitCustom = () => {
       const trimmed = customText.trim();
@@ -69,7 +93,12 @@ export function UiRequestCard({ request, input, onInputChange, onAnswer }: UiReq
       <div className="ui-request ui-request-select" role="group" aria-label={view.question || tr("需要你选择")}>
         <div className="ui-request-head">
           <div className="ui-request-heading">
-            {view.header && <span className="ui-request-badge">{view.header}</span>}
+            <div className="ui-request-badges">
+              {view.header && <span className="ui-request-badge">{view.header}</span>}
+              {progress && (
+                <span className="ui-request-progress-count">{tr("第 {a} / {b} 题", { a: progress.q + 1, b: progress.total })}</span>
+              )}
+            </div>
             {view.question && <div className="ui-request-question">{view.question}</div>}
           </div>
           <button
@@ -81,8 +110,28 @@ export function UiRequestCard({ request, input, onInputChange, onAnswer }: UiReq
             {tr("取消")}
           </button>
         </div>
+        {progress && progress.total > 1 && (
+          <div className="ui-request-steps" role="navigation" aria-label={tr("题目进度")}>
+            {Array.from({ length: progress.total }, (_, i) => (
+              <button
+                key={i}
+                type="button"
+                className={"ui-request-step" + (i === progress.q ? " current" : "")}
+                disabled={i > progress.maxReach}
+                title={tr("回到第 {n} 题", { n: i + 1 })}
+                onClick={() => void onAnswer({ value: uiGotoToken(i) })}
+              >
+                {i + 1}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="ui-request-options">
-          {view.options.map((opt) => (
+          {view.options.map((opt, optIdx) => {
+            const isPicked = progress?.multi
+              ? effectiveChecked.includes(optIdx)
+              : progress?.picked === optIdx;
+            return (
             <div className="ui-request-option" key={`${opt.index}-${opt.raw}`}>
               {opt.freeText ? (
                 <>
@@ -106,7 +155,8 @@ export function UiRequestCard({ request, input, onInputChange, onAnswer }: UiReq
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                             e.preventDefault();
-                            submitCustom();
+                            if (progress?.multi) submitMulti();
+                            else submitCustom();
                           } else if (e.key === "Escape") {
                             e.preventDefault();
                             setCustomOpen(false);
@@ -114,14 +164,16 @@ export function UiRequestCard({ request, input, onInputChange, onAnswer }: UiReq
                           }
                         }}
                       />
-                      <button
-                        type="button"
-                        className="btn primary"
-                        disabled={!customText.trim()}
-                        onClick={submitCustom}
-                      >
-                        {tr("发送")}
-                      </button>
+                      {!progress?.multi && (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={!customText.trim()}
+                          onClick={submitCustom}
+                        >
+                          {tr("发送")}
+                        </button>
+                      )}
                     </div>
                   )}
                 </>
@@ -129,10 +181,16 @@ export function UiRequestCard({ request, input, onInputChange, onAnswer }: UiReq
                 <>
                   <button
                     type="button"
-                    className="ui-request-option-btn"
-                    onClick={() => void onAnswer({ value: opt.raw })}
+                    className={"ui-request-option-btn" + (isPicked ? " active" : "") + (progress?.multi ? " multi" : "")}
+                    aria-pressed={progress?.multi ? isPicked : undefined}
+                    onClick={() => {
+                      if (progress?.multi) toggleCheck(optIdx);
+                      else void onAnswer({ value: opt.raw });
+                    }}
                   >
-                    <span className="ui-request-option-index">{opt.index}</span>
+                    <span className={"ui-request-option-index" + (progress?.multi ? " checkbox" : "")}>
+                      {progress?.multi ? (isPicked ? "✓" : "") : opt.index}
+                    </span>
                     <span className="ui-request-option-main">
                       <span className="ui-request-option-label">
                         {opt.label}
@@ -150,8 +208,29 @@ export function UiRequestCard({ request, input, onInputChange, onAnswer }: UiReq
                 </>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
+        {progress && (progress.q > 0 || progress.multi) && (
+          <div className="ui-request-footer">
+            {progress.q > 0 ? (
+              <button type="button" className="btn" onClick={() => void onAnswer({ value: uiPrevToken() })}>
+                {tr("← 上一题")}
+              </button>
+            ) : (
+              <span />
+            )}
+            {progress.multi && (
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void onAnswer({ value: uiMultiToken(effectiveChecked, customText) })}
+              >
+                {tr("确认选择")}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }

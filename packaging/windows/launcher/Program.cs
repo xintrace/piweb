@@ -22,6 +22,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 
 namespace PiWeb;
 
@@ -91,6 +92,80 @@ internal static class Program
         }
     }
 
+    private static string NormalizeProxy(string value)
+    {
+        if (value.Length == 0) return value;
+        return value.Contains("://") ? value : "http://" + value;
+    }
+
+    // 从系统（Internet 选项 / 设置 → 网络和 Internet → 代理）读取代理并注入环境变量。
+    // Node 的 fetch 不会自动使用系统代理，需要同时设置 NODE_USE_ENV_PROXY=1 才会生效。
+    private static void ApplySystemProxy(ProcessStartInfo psi)
+    {
+        var env = psi.EnvironmentVariables;
+        bool hasProxyEnv =
+            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HTTPS_PROXY")) ||
+            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("https_proxy")) ||
+            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HTTP_PROXY")) ||
+            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("http_proxy"));
+        if (!hasProxyEnv)
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+                if (key?.GetValue("ProxyEnable") is int enabled && enabled != 0)
+                {
+                    var server = key.GetValue("ProxyServer") as string ?? "";
+                    string? http = null;
+                    string? https = null;
+                    if (server.Contains("="))
+                    {
+                        foreach (var part in server.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            var eq = part.IndexOf('=');
+                            if (eq <= 0) continue;
+                            var scheme = part.Substring(0, eq).Trim().ToLowerInvariant();
+                            var value = NormalizeProxy(part.Substring(eq + 1).Trim());
+                            if (scheme == "https") https = value;
+                            else if (scheme == "http") http = value;
+                        }
+                    }
+                    else
+                    {
+                        var value = NormalizeProxy(server.Trim());
+                        http = value;
+                        https = value;
+                    }
+                    if (https != null) env["HTTPS_PROXY"] = https;
+                    if (http != null) env["HTTP_PROXY"] = http;
+                    if (https != null || http != null)
+                    {
+                        var noProxy = new List<string> { "localhost", "127.0.0.1" };
+                        if (key.GetValue("ProxyOverride") is string overrides)
+                        {
+                            foreach (var raw in overrides.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                var item = raw.Trim();
+                                if (item.Length == 0 || item == "<local>") continue;
+                                noProxy.Add(item.StartsWith("*.") ? item.Substring(1) : item);
+                            }
+                        }
+                        env["NO_PROXY"] = string.Join(",", noProxy);
+                    }
+                }
+            }
+            catch
+            {
+                // 读取系统代理失败时忽略，保持直连
+            }
+        }
+        bool hasAnyProxy = !string.IsNullOrEmpty(env["HTTPS_PROXY"]) || !string.IsNullOrEmpty(env["HTTP_PROXY"]);
+        if (hasAnyProxy && string.IsNullOrEmpty(env["NODE_USE_ENV_PROXY"]))
+        {
+            env["NODE_USE_ENV_PROXY"] = "1";
+        }
+    }
+
     internal static bool StartServer()
     {
         var node = Path.Combine(nodeDir, "node.exe");
@@ -121,6 +196,7 @@ internal static class Program
             psi.EnvironmentVariables["PIWEB_DESKTOP"] = "1";
             psi.EnvironmentVariables["PIWEB_APP_PATH"] = AppContext.BaseDirectory.TrimEnd('\\', '/');
             psi.EnvironmentVariables["PIWEB_LAUNCHER_PID"] = Process.GetCurrentProcess().Id.ToString();
+            ApplySystemProxy(psi);
 
             AppendLog($"=== {DateTime.Now:yyyy-MM-dd HH:mm:ss} piweb port {port} node {node} ===");
             var process = new Process { StartInfo = psi };

@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { Message, ToolPart } from "../types";
 import { useStreamTurn } from "../streamStore";
 import { copyToClipboard } from "../clipboard";
@@ -1272,6 +1272,10 @@ interface ChatThreadProps {
   jumpTarget?: { entryId: string; tick: number } | null;
   /** 是否自动折叠思考过程与 bash 工具卡 */
   autoCollapse?: boolean;
+  /** 消息流末尾的额外内容（如扩展 UI 请求卡片），随聊天整体滚动 */
+  footer?: ReactNode;
+  /** footer 的身份标识：变化时若此前贴底则滚到底部以露出新请求 */
+  footerKey?: string | null;
 }
 
 function bookmarkStorageKey(sessionId: string) {
@@ -1350,6 +1354,8 @@ export function ChatThread({
   onQuote,
   jumpTarget = null,
   autoCollapse = false,
+  footer = null,
+  footerKey = null,
 }: ChatThreadProps) {
   const tr = useT();
   const lang = useLang();
@@ -1703,6 +1709,20 @@ export function ChatThread({
   }, [messages]);
 
   useEffect(() => {
+    if (!footerKey) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    // 新请求出现时贴底，让卡片完整露出
+    pinnedRef.current = true;
+    setAtBottom(true);
+    const raf = requestAnimationFrame(() => {
+      const node = scrollRef.current;
+      if (node) node.scrollTop = node.scrollHeight;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [footerKey]);
+
+  useEffect(() => {
     if (pinSignal <= 0) return;
     const el = scrollRef.current;
     if (!el) return;
@@ -2033,6 +2053,7 @@ export function ChatThread({
               </div>
             )
           )}
+          {footer}
         </div>
       </div>
         {hasRail && (

@@ -514,6 +514,19 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
             );
           })}
         </div>
+        <button
+          ref={menuBtnRef}
+          type="button"
+          className={`icon-btn sm panel-menu-btn panel-add-btn ${menuPos ? "on" : ""}`}
+          aria-label={tr("面板菜单")}
+          title={tr("面板菜单")}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(menuPos)}
+          onClick={toggleMenu}
+        >
+          <PlusIcon size={14} />
+        </button>
+        <div className="panel-head-spacer" />
         {(tab === "files" || tab === "diff") && (
           <button
             type="button"
@@ -526,18 +539,6 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
             <RefreshIcon size={14} className={refreshing ? "ctx-spin" : undefined} />
           </button>
         )}
-        <button
-          ref={menuBtnRef}
-          type="button"
-          className={`icon-btn sm panel-menu-btn ${menuPos ? "on" : ""}`}
-          aria-label={tr("面板菜单")}
-          title={tr("面板菜单")}
-          aria-haspopup="menu"
-          aria-expanded={Boolean(menuPos)}
-          onClick={toggleMenu}
-        >
-          <PlusIcon size={14} />
-        </button>
         {onClose && (
           <button
             type="button"
@@ -553,7 +554,7 @@ export function ContextPanel({ open, cwd, sessionKey = null, sessionAliases, ope
       <div className="panel-body">
         {openedTabs.length === 0 && (
           <div className="pane active">
-            <div className="empty">{tr("没有打开的面板，点击右上角 + 打开")}</div>
+            <div className="empty">{tr("没有打开的面板，点击左上角 + 打开")}</div>
           </div>
         )}
         {tab === "files" && (

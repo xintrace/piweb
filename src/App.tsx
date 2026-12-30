@@ -2231,23 +2231,6 @@ export function App() {
     setUiInput("");
   }
 
-  function renderUiRequest() {
-    const req = activeUiRequest;
-    if (!req) return null;
-    return (
-      <div className="ui-request-slot">
-        <div className="ui-request-column">
-          <UiRequestCard
-            request={req}
-            input={uiInput}
-            onInputChange={setUiInput}
-            onAnswer={answerUi}
-          />
-        </div>
-      </div>
-    );
-  }
-
   // 确保拿到当前会话可用于 RPC 的真实 key（草稿 host 未就绪时先等 Promise）
   async function ensureTargetFile(cur: SessionSummary): Promise<string> {
     if (!cur.file.startsWith("local-draft:")) return cur.file;
@@ -3596,6 +3579,23 @@ export function App() {
     () => [...persisted, ...draftBashMsgs, ...(liveBashMsg ? [liveBashMsg] : [])],
     [persisted, draftBashMsgs, liveBashMsg],
   );
+  // 扩展 UI 请求卡片：有聊天内容时放进消息流末尾随整体滚动，空草稿/空会话时留在输入框上方
+  const hasChatContent = Boolean(
+    current && (messages.length > 0 || visibleOutgoing.length > 0 || streaming || bashRun || compacting),
+  );
+  const uiRequestCard = activeUiRequest ? (
+    <div className="ui-request-slot">
+      <div className="ui-request-column">
+        <UiRequestCard
+          request={activeUiRequest}
+          input={uiInput}
+          onInputChange={setUiInput}
+          onAnswer={answerUi}
+        />
+      </div>
+    </div>
+  ) : null;
+  const uiRequestKey = activeUiRequest ? String(activeUiRequest.id ?? activeUiRequest._key ?? "") : null;
   // 仅在目标条目已存在于当前显示的分支时传给 ChatThread，避免分支切换前无效滚动
   const displayedEntries = viewedBranch ? viewedBranch.entries : (detail?.entries ?? []);
   const activeJumpTarget = jumpTarget?.entryId && current && jumpTarget.file === current.file && displayedEntries.some((e) => e.id === jumpTarget.entryId) ? { entryId: jumpTarget.entryId, tick: jumpTarget.tick } : null;
@@ -3905,6 +3905,8 @@ export function App() {
             onQuote={currentArchived ? undefined : quoteToInput}
             jumpTarget={activeJumpTarget}
             autoCollapse={autoCollapse}
+            footer={uiRequestCard}
+            footerKey={uiRequestKey}
             onOpenFile={(path, line, endLine) => {
               if (current) openEditedFile(current, path, line, endLine);
             }}
@@ -3912,7 +3914,7 @@ export function App() {
           </ErrorBoundary>
         )}
 
-        {renderUiRequest()}
+        {!hasChatContent && uiRequestCard}
         {retryInfo && (
           <div className="ui-request retry-bar">
             <span className="ui-request-text">

@@ -556,23 +556,6 @@ export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SI
     return () => window.removeEventListener(THEME_CHANGE_EVENT, sync);
   }, []);
 
-  // 设置滑块拖动过程中实时预览终端字号（不更新 React 树），松手提交后由下方 effect 保持一致
-  useEffect(() => {
-    const onPreview = (event: Event) => {
-      const next = (event as CustomEvent<{ fontSize?: number }>).detail?.fontSize;
-      const term = termRef.current;
-      if (typeof next !== "number" || !term || term.options.fontSize === next) return;
-      term.options.fontSize = next;
-      try {
-        fitRef.current?.fit();
-      } catch (e) {
-        void e;
-      }
-    };
-    window.addEventListener("piweb:terminal-font-preview", onPreview);
-    return () => window.removeEventListener("piweb:terminal-font-preview", onPreview);
-  }, []);
-
   // 调整终端字号后同步 xterm 并重新适配列数/行数
   useEffect(() => {
     const term = termRef.current;
