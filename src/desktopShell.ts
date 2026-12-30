@@ -28,6 +28,27 @@ const INTERACTIVE_SELECTOR = [
 /** 顶部空白区域的高度（与 CSS 中侧栏顶部给交通灯预留的 38px 对齐） */
 const DRAG_BAND_HEIGHT = 36;
 
+type ShellLangWindow = Window & {
+  webkit?: { messageHandlers?: { piwebLang?: { postMessage: (message: unknown) => void } } };
+  chrome?: { webview?: { postMessage?: (message: unknown) => void } };
+};
+
+/** 把界面语言同步给桌面壳（macOS 原生菜单 / Windows 菜单栏与对话框），无桌面壳时静默忽略 */
+export function notifyShellLang(lang: string): void {
+  if (typeof window === "undefined") return;
+  const w = window as ShellLangWindow;
+  try {
+    const wk = w.webkit?.messageHandlers?.piwebLang;
+    if (wk) {
+      wk.postMessage({ lang });
+      return;
+    }
+    w.chrome?.webview?.postMessage?.({ type: "lang", lang });
+  } catch {
+    // 原生桥异常时忽略，不影响页面语言
+  }
+}
+
 export function installMacShellWindowDrag(): void {
   if (!document.documentElement.classList.contains("piweb-macos-shell")) return;
   // SAFETY: WKWebView 只在 window.webkit.messageHandlers 上暴露原生桥接，DOM 类型里没有该字段

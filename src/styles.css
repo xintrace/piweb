@@ -1798,6 +1798,13 @@ html.piweb-macos-shell .sb-history {
   border: 1px solid color-mix(in srgb, var(--accent-solid) 35%, transparent);
 }
 .notice-action:hover { background: var(--bg-hover); }
+.notice-close {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; margin-right: -4px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent; color: var(--muted);
+}
+.notice-close:hover { background: var(--bg-hover); color: var(--text); }
+.notice-close svg { display: block; }
 .send-btn.abort { background: #b91c1c; color: #fff; }
 .send-btn.abort:hover { opacity: .9; }
 .hint-shell { display: inline-flex; align-items: center; gap: 4px; }
@@ -2194,7 +2201,9 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .sb-date-label > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 /* ===== 左侧栏：搜索、项目折叠、归档、底部归档区 ===== */
 .sb-top-row { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin-bottom: 8px; }
-.sb-top-row .new-btn { margin-bottom: 0; flex: 1; }
+.sb-top-row .new-btn { margin-bottom: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-top-row .new-btn .plus { flex: none; }
+.sb-top-row .icon-btn { flex: none; }
 .search-toggle, .sb-view-toggle, .sb-collapse-btn { width: 24px; height: 24px; color: var(--muted); flex: none; }
 .sb-view-toggle:hover { background: var(--bg-hover); color: var(--text); }
 /* 按日期分组视图激活态：参考 Codex 的圆底高亮按钮 */
@@ -6695,10 +6704,11 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
 .sb-menu-item:hover { background: var(--bg-hover); }
 .sb-menu-item.accent { color: var(--blue); font-weight: 550; }
 .sb-menu-item.danger { color: var(--red); }
-.sb-menu-l { display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
+.sb-menu-l { flex: 1 1 auto; display: flex; align-items: center; gap: 7px; min-width: 0; }
+.sb-menu-l > span { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; line-height: 1.4; }
 .sb-menu-l svg { color: inherit; flex: none; opacity: .85; }
-.sb-menu-kbd { font: calc(10.5px * var(--ui-scale)) var(--font-mono); color: var(--faint); }
-.sb-menu-state { font-size: calc(10.5px * var(--ui-scale)); color: var(--faint); }
+.sb-menu-kbd { flex: none; margin-left: auto; white-space: nowrap; font: calc(10.5px * var(--ui-scale)) var(--font-mono); color: var(--faint); }
+.sb-menu-state { flex: none; margin-left: auto; white-space: nowrap; font-size: calc(10.5px * var(--ui-scale)); color: var(--faint); }
 .sb-menu-state.green { color: var(--green); }
 .sb-menu-sep { height: 1px; background: var(--line-soft); margin: 4px 3px; }
 .sb-menu-note { padding: 4px 8px 3px; font-size: calc(10.5px * var(--ui-scale)); line-height: 1.45; color: var(--faint); }

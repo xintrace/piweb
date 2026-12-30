@@ -21,6 +21,288 @@ let appName = "Pi Web"
 let defaultPort = 30142
 let minNodeMajor = 20
 
+/// 桌面壳菜单与对话框文案（键为简体中文原文；与前端 src/i18n-*.ts 的桌面壳词条保持一致）
+private let shellStrings: [String: [String: String]] = [
+    "zh": [
+        "关于 {app}": "关于 {app}",
+        "检查更新…": "检查更新…",
+        "在浏览器中打开": "在浏览器中打开",
+        "显示服务日志": "显示服务日志",
+        "重启服务": "重启服务",
+        "端口…": "端口…",
+        "隐藏 {app}": "隐藏 {app}",
+        "退出 {app}": "退出 {app}",
+        "重做": "重做",
+        "剪切": "剪切",
+        "粘贴": "粘贴",
+        "视图": "视图",
+        "放大": "放大",
+        "缩小": "缩小",
+        "实际大小": "实际大小",
+        "切换全屏": "切换全屏",
+        "窗口": "窗口",
+        "最小化": "最小化",
+        "文件菜单": "文件菜单",
+        "退出": "退出",
+        "帮助": "帮助",
+        "关于 Pi Web": "关于 Pi Web",
+        "服务器端口": "服务器端口",
+        "Pi Web 将在新端口上重启。": "Pi Web 将在新端口上重启。",
+        "打开日志": "打开日志",
+        "下载失败": "下载失败",
+        "{app} 无法启动": "{app} 无法启动",
+        "应用缺少 payload（server.mjs），请重新构建应用。": "应用缺少 payload（server.mjs），请重新构建应用。",
+        "未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。": "未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。",
+        "无法打开日志文件：{path}": "无法打开日志文件：{path}",
+        "无法启动 Node.js（{path}）：{error}": "无法启动 Node.js（{path}）：{error}",
+        "服务器在 30 秒内未响应。请检查日志：{path}": "服务器在 30 秒内未响应。请检查日志：{path}",
+        "Pi Web 服务器启动后立即退出。请检查日志：{path}": "Pi Web 服务器启动后立即退出。请检查日志：{path}",
+        "用于 pi coding agent 的本地 Web 客户端。": "用于 pi coding agent 的本地 Web 客户端。",
+        "{app} 缺少内置文件（node.exe / server.mjs）。": "{app} 缺少内置文件（node.exe / server.mjs）。",
+        "无法启动 Node.js：{error}": "无法启动 Node.js：{error}",
+        "Pi Web 服务器没有响应。": "Pi Web 服务器没有响应。",
+        "打开服务器日志？": "打开服务器日志？",
+        "无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。": "无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。",
+        "重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。": "重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。",
+        "编辑": "编辑",
+        "撤销": "撤销",
+        "复制": "复制",
+        "全选": "全选",
+        "重新加载": "重新加载",
+        "关闭": "关闭",
+        "保存": "保存",
+        "取消": "取消",
+        "确定": "确定",
+    ],
+    "zh-TW": [
+        "关于 {app}": "關於 {app}",
+        "检查更新…": "檢查更新…",
+        "在浏览器中打开": "在瀏覽器中開啟",
+        "显示服务日志": "顯示伺服器日誌",
+        "重启服务": "重新啟動伺服器",
+        "端口…": "埠…",
+        "隐藏 {app}": "隱藏 {app}",
+        "退出 {app}": "結束 {app}",
+        "重做": "重做",
+        "剪切": "剪下",
+        "粘贴": "貼上",
+        "视图": "檢視",
+        "放大": "放大",
+        "缩小": "縮小",
+        "实际大小": "實際大小",
+        "切换全屏": "切換全螢幕",
+        "窗口": "視窗",
+        "最小化": "最小化",
+        "文件菜单": "檔案",
+        "退出": "結束",
+        "帮助": "說明",
+        "关于 Pi Web": "關於 Pi Web",
+        "服务器端口": "伺服器埠",
+        "Pi Web 将在新端口上重启。": "Pi Web 將在新埠上重新啟動。",
+        "打开日志": "開啟日誌",
+        "下载失败": "下載失敗",
+        "{app} 无法启动": "{app} 無法啟動",
+        "应用缺少 payload（server.mjs），请重新构建应用。": "應用程式缺少 payload（server.mjs），請重新建置應用程式。",
+        "未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。": "未找到 Node.js {version}+，且此建置未內嵌 Node.js。請安裝 Node.js（Homebrew、nvm 或官方安裝程式），然後重新開啟 Pi Web。也可以透過 PIWEB_NODE 指定 node 執行檔路徑。",
+        "无法打开日志文件：{path}": "無法開啟日誌檔案：{path}",
+        "无法启动 Node.js（{path}）：{error}": "無法啟動 Node.js（{path}）：{error}",
+        "服务器在 30 秒内未响应。请检查日志：{path}": "伺服器在 30 秒內沒有回應。請檢查日誌：{path}",
+        "Pi Web 服务器启动后立即退出。请检查日志：{path}": "Pi Web 伺服器啟動後立即結束。請檢查日誌：{path}",
+        "用于 pi coding agent 的本地 Web 客户端。": "用於 pi coding agent 的本地 Web 用戶端。",
+        "{app} 缺少内置文件（node.exe / server.mjs）。": "{app} 缺少內建檔案（node.exe / server.mjs）。",
+        "无法启动 Node.js：{error}": "無法啟動 Node.js：{error}",
+        "Pi Web 服务器没有响应。": "Pi Web 伺服器沒有響應。",
+        "打开服务器日志？": "開啟伺服器日誌？",
+        "无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。": "無法初始化內建瀏覽器（WebView2）：{error}\n\nPi Web 將在預設瀏覽器中開啟。",
+        "重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。": "重新啟動後伺服器沒有回應。請在「說明 → 顯示伺服器日誌」中查看日誌。",
+        "编辑": "編輯",
+        "撤销": "撤銷",
+        "复制": "複製",
+        "全选": "全選",
+        "重新加载": "重新載入",
+        "关闭": "關閉",
+        "保存": "儲存",
+        "取消": "取消",
+        "确定": "確定",
+    ],
+    "en": [
+        "关于 {app}": "About {app}",
+        "检查更新…": "Check for Updates…",
+        "在浏览器中打开": "Open in Browser",
+        "显示服务日志": "Show Server Log",
+        "重启服务": "Restart Server",
+        "端口…": "Port…",
+        "隐藏 {app}": "Hide {app}",
+        "退出 {app}": "Quit {app}",
+        "重做": "Redo",
+        "剪切": "Cut",
+        "粘贴": "Paste",
+        "视图": "View",
+        "放大": "Zoom In",
+        "缩小": "Zoom Out",
+        "实际大小": "Actual Size",
+        "切换全屏": "Toggle Full Screen",
+        "窗口": "Window",
+        "最小化": "Minimize",
+        "文件菜单": "File",
+        "退出": "Exit",
+        "帮助": "Help",
+        "关于 Pi Web": "About Pi Web",
+        "服务器端口": "Server Port",
+        "Pi Web 将在新端口上重启。": "Pi Web will restart on the new port.",
+        "打开日志": "Open Log",
+        "下载失败": "Download failed",
+        "{app} 无法启动": "{app} could not start",
+        "应用缺少 payload（server.mjs），请重新构建应用。": "The app bundle is missing its payload (server.mjs). Rebuild the app.",
+        "未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。": "Node.js {version}+ was not found and this build has no bundled Node.js. Install Node.js (Homebrew, nvm or the official installer), then reopen Pi Web. You can also point PIWEB_NODE at a node binary.",
+        "无法打开日志文件：{path}": "Could not open the log file at {path}.",
+        "无法启动 Node.js（{path}）：{error}": "Could not start Node.js at {path}: {error}",
+        "服务器在 30 秒内未响应。请检查日志：{path}": "The server did not respond within 30 seconds. Check the log: {path}",
+        "Pi Web 服务器启动后立即退出。请检查日志：{path}": "The Pi Web server exited right after starting. Check the log: {path}",
+        "用于 pi coding agent 的本地 Web 客户端。": "Local web client for the pi coding agent.",
+        "{app} 缺少内置文件（node.exe / server.mjs）。": "{app} is missing its bundled files (node.exe / server.mjs).",
+        "无法启动 Node.js：{error}": "Could not start Node.js: {error}",
+        "Pi Web 服务器没有响应。": "The Pi Web server did not respond.",
+        "打开服务器日志？": "Open the server log?",
+        "无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。": "Could not initialise the built-in browser (WebView2): {error}\n\nPi Web will open in your default browser instead.",
+        "重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。": "The server did not respond after restarting. Check the log in Help → Show Server Log.",
+        "编辑": "Edit",
+        "撤销": "Undo",
+        "复制": "Copy",
+        "全选": "Select all",
+        "重新加载": "Reload",
+        "关闭": "Close",
+        "保存": "Save",
+        "取消": "Cancel",
+        "确定": "OK",
+    ],
+    "ja": [
+        "关于 {app}": "{app}について",
+        "检查更新…": "アップデートを確認…",
+        "在浏览器中打开": "ブラウザで開く",
+        "显示服务日志": "サーバーログを表示",
+        "重启服务": "サーバーを再起動",
+        "端口…": "ポート…",
+        "隐藏 {app}": "{app}を隠す",
+        "退出 {app}": "{app}を終了",
+        "重做": "やり直す",
+        "剪切": "切り取り",
+        "粘贴": "貼り付け",
+        "视图": "表示",
+        "放大": "拡大",
+        "缩小": "縮小",
+        "实际大小": "実際のサイズ",
+        "切换全屏": "フルスクリーンを切り替え",
+        "窗口": "ウィンドウ",
+        "最小化": "最小化",
+        "文件菜单": "ファイル",
+        "退出": "終了",
+        "帮助": "ヘルプ",
+        "关于 Pi Web": "Pi Web について",
+        "服务器端口": "サーバーポート",
+        "Pi Web 将在新端口上重启。": "Pi Web は新しいポートで再起動します。",
+        "打开日志": "ログを開く",
+        "下载失败": "ダウンロードに失敗しました",
+        "{app} 无法启动": "{app} を起動できません",
+        "应用缺少 payload（server.mjs），请重新构建应用。": "アプリに payload（server.mjs）が含まれていません。アプリを再ビルドしてください。",
+        "未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。": "Node.js {version}+ が見つからず、このビルドには Node.js が組み込まれていません。Node.js（Homebrew、nvm、または公式インストーラー）をインストールしてから、Pi Web を再度開いてください。PIWEB_NODE で node バイナリのパスを指定することもできます。",
+        "无法打开日志文件：{path}": "ログファイルを開けません：{path}",
+        "无法启动 Node.js（{path}）：{error}": "Node.js（{path}）を起動できません：{error}",
+        "服务器在 30 秒内未响应。请检查日志：{path}": "サーバーが 30 秒以内に応答しませんでした。ログを確認してください：{path}",
+        "Pi Web 服务器启动后立即退出。请检查日志：{path}": "Pi Web サーバーが起動後すぐに終了しました。ログを確認してください：{path}",
+        "用于 pi coding agent 的本地 Web 客户端。": "pi coding agent 向けのローカル Web クライアントです。",
+        "{app} 缺少内置文件（node.exe / server.mjs）。": "{app} に同梱ファイル（node.exe / server.mjs）がありません。",
+        "无法启动 Node.js：{error}": "Node.js を起動できません：{error}",
+        "Pi Web 服务器没有响应。": "Pi Web サーバーが応答しません。",
+        "打开服务器日志？": "サーバーログを開きますか？",
+        "无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。": "内蔵ブラウザー（WebView2）を初期化できません：{error}\n\nPi Web はデフォルトのブラウザーで開きます。",
+        "重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。": "再起動後にサーバーが応答しません。「ヘルプ → サーバーログを表示」でログを確認してください。",
+        "编辑": "編集",
+        "撤销": "元に戻す",
+        "复制": "コピー",
+        "全选": "すべて選択",
+        "重新加载": "再読み込み",
+        "关闭": "閉じる",
+        "保存": "保存",
+        "取消": "キャンセル",
+        "确定": "OK",
+    ],
+    "ru": [
+        "关于 {app}": "О программе {app}",
+        "检查更新…": "Проверить обновления…",
+        "在浏览器中打开": "Открыть в браузере",
+        "显示服务日志": "Показать журнал сервера",
+        "重启服务": "Перезапустить сервер",
+        "端口…": "Порт…",
+        "隐藏 {app}": "Скрыть {app}",
+        "退出 {app}": "Завершить {app}",
+        "重做": "Повторить",
+        "剪切": "Вырезать",
+        "粘贴": "Вставить",
+        "视图": "Вид",
+        "放大": "Увеличить",
+        "缩小": "Уменьшить",
+        "实际大小": "Фактический размер",
+        "切换全屏": "Переключить полноэкранный режим",
+        "窗口": "Окно",
+        "最小化": "Свернуть",
+        "文件菜单": "Файл",
+        "退出": "Выйти",
+        "帮助": "Справка",
+        "关于 Pi Web": "О Pi Web",
+        "服务器端口": "Порт сервера",
+        "Pi Web 将在新端口上重启。": "Pi Web перезапустится на новом порту.",
+        "打开日志": "Открыть журнал",
+        "下载失败": "Ошибка загрузки",
+        "{app} 无法启动": "Не удалось запустить {app}",
+        "应用缺少 payload（server.mjs），请重新构建应用。": "В приложении отсутствует payload (server.mjs). Пересоберите приложение.",
+        "未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。": "Node.js {version}+ не найден, а в этой сборке Node.js не встроен. Установите Node.js (Homebrew, nvm или официальный установщик), затем снова откройте Pi Web. Также можно указать путь к бинарному файлу node через PIWEB_NODE.",
+        "无法打开日志文件：{path}": "Не удалось открыть файл журнала: {path}",
+        "无法启动 Node.js（{path}）：{error}": "Не удалось запустить Node.js ({path}): {error}",
+        "服务器在 30 秒内未响应。请检查日志：{path}": "Сервер не ответил в течение 30 секунд. Проверьте журнал: {path}",
+        "Pi Web 服务器启动后立即退出。请检查日志：{path}": "Сервер Pi Web завершился сразу после запуска. Проверьте журнал: {path}",
+        "用于 pi coding agent 的本地 Web 客户端。": "Локальный веб-клиент для pi coding agent.",
+        "{app} 缺少内置文件（node.exe / server.mjs）。": "В {app} отсутствуют встроенные файлы (node.exe / server.mjs).",
+        "无法启动 Node.js：{error}": "Не удалось запустить Node.js: {error}",
+        "Pi Web 服务器没有响应。": "Сервер Pi Web не отвечает.",
+        "打开服务器日志？": "Открыть журнал сервера?",
+        "无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。": "Не удалось инициализировать встроенный браузер (WebView2): {error}\n\nPi Web откроется в браузере по умолчанию.",
+        "重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。": "Сервер не отвечает после перезапуска. Проверьте журнал в меню «Справка → Показать журнал сервера».",
+        "编辑": "Редактировать",
+        "撤销": "Отменить",
+        "复制": "Копировать",
+        "全选": "Выбрать все",
+        "重新加载": "Перезагрузить",
+        "关闭": "Закрыть",
+        "保存": "Сохранить",
+        "取消": "Отмена",
+        "确定": "ОК",
+    ],
+]
+
+/// 把语言标签（zh-TW / zh-Hant-TW / ja-JP / ru-RU …）归一化为桌面壳支持的语言码
+private func normalizeShellLang(_ raw: String) -> String {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        .lowercased()
+        .replacingOccurrences(of: "_", with: "-")
+    if s.isEmpty || s == "system" { return "zh" }
+    if s.hasPrefix("zh") {
+        if s.hasPrefix("zh-tw") || s.hasPrefix("zh-hk") || s.hasPrefix("zh-mo") || s.contains("hant") {
+            return "zh-TW"
+        }
+        return "zh"
+    }
+    if s.hasPrefix("ja") { return "ja" }
+    if s.hasPrefix("ru") { return "ru" }
+    if s.hasPrefix("en") { return "en" }
+    return "zh"
+}
+
+/// 系统首选语言对应的桌面壳语言码
+private func systemShellLang() -> String {
+    normalizeShellLang(Locale.preferredLanguages.first ?? "zh")
+}
+
 /// 读取 macOS 系统代理设置（系统设置 → 网络 → 代理），转换为 Node 可用的环境变量。
 /// Node 的 fetch 不会自动使用系统代理，需要同时设置 NODE_USE_ENV_PROXY=1 才会生效。
 func systemProxyEnvironment() -> [String: String] {
@@ -120,6 +402,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var signalSources: [DispatchSourceSignal] = []
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
     private var dockBadgeActive = false
+    /// 当前桌面壳语言（zh / zh-TW / en / ja / ru），由页面同步并持久化
+    private var shellLang = "zh"
 
     private var serverURL: URL { URL(string: "http://127.0.0.1:\(port)")! }
     private var healthURL: URL { serverURL.appendingPathComponent("api/health") }
@@ -131,6 +415,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installSignalHandlers()
+        if let saved = UserDefaults.standard.string(forKey: "piweb.lang"), !saved.isEmpty {
+            shellLang = normalizeShellLang(saved)
+        } else {
+            shellLang = systemShellLang()
+        }
         buildMainMenu()
         UNUserNotificationCenter.current().delegate = self
         payloadURL = Bundle.main.resourceURL?.appendingPathComponent("payload")
@@ -173,55 +462,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     // MARK: - Menu
 
+    /// 菜单/对话框文案翻译：以简体中文原文为键，按当前 shellLang 查表并替换 {name} 占位符
+    private func T(_ key: String, _ vars: [String: String] = [:]) -> String {
+        var out = shellStrings[shellLang]?[key] ?? shellStrings["zh"]?[key] ?? key
+        for (name, value) in vars {
+            out = out.replacingOccurrences(of: "{\(name)}", with: value)
+        }
+        return out
+    }
+
+    /// 页面同步语言后调用：保存偏好并重建原生菜单
+    private func applyShellLang(_ raw: String) {
+        let next = normalizeShellLang(raw)
+        if next == shellLang { return }
+        shellLang = next
+        UserDefaults.standard.set(next, forKey: "piweb.lang")
+        buildMainMenu()
+    }
+
     private func buildMainMenu() {
         let main = NSMenu()
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About \(appName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-        appMenu.addItem(menuItem("Check for Updates…", #selector(checkUpdatesAction), "", symbol: "arrow.triangle.2.circlepath"))
+        appMenu.addItem(withTitle: T("关于 {app}", ["app": appName]), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(menuItem(T("检查更新…"), #selector(checkUpdatesAction), "", symbol: "arrow.triangle.2.circlepath"))
         appMenu.addItem(.separator())
-        appMenu.addItem(menuItem("Open in Browser", #selector(openInBrowserAction), "", symbol: "globe"))
-        appMenu.addItem(menuItem("Show Server Log", #selector(showLogAction), "", symbol: "doc.text"))
-        appMenu.addItem(menuItem("Restart Server", #selector(restartAction), "", symbol: "arrow.clockwise"))
-        appMenu.addItem(menuItem("Port…", #selector(changePortAction), "", symbol: "number"))
+        appMenu.addItem(menuItem(T("在浏览器中打开"), #selector(openInBrowserAction), "", symbol: "globe"))
+        appMenu.addItem(menuItem(T("显示服务日志"), #selector(showLogAction), "", symbol: "doc.text"))
+        appMenu.addItem(menuItem(T("重启服务"), #selector(restartAction), "", symbol: "arrow.clockwise"))
+        appMenu.addItem(menuItem(T("端口…"), #selector(changePortAction), "", symbol: "number"))
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: T("隐藏 {app}", ["app": appName]), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: T("退出 {app}", ["app": appName]), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
 
         let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        let editMenu = NSMenu(title: T("编辑"))
+        editMenu.addItem(withTitle: T("撤销"), action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: T("重做"), action: Selector(("redo:")), keyEquivalent: "Z")
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "Cut", action: Selector(("cut:")), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Copy", action: Selector(("copy:")), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Paste", action: Selector(("paste:")), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "Select All", action: Selector(("selectAll:")), keyEquivalent: "a")
+        editMenu.addItem(withTitle: T("剪切"), action: Selector(("cut:")), keyEquivalent: "x")
+        editMenu.addItem(withTitle: T("复制"), action: Selector(("copy:")), keyEquivalent: "c")
+        editMenu.addItem(withTitle: T("粘贴"), action: Selector(("paste:")), keyEquivalent: "v")
+        editMenu.addItem(withTitle: T("全选"), action: Selector(("selectAll:")), keyEquivalent: "a")
         editItem.submenu = editMenu
         main.addItem(editItem)
 
         let viewItem = NSMenuItem()
-        let viewMenu = NSMenu(title: "View")
-        viewMenu.addItem(menuItem("Reload", #selector(reloadAction), "r"))
+        let viewMenu = NSMenu(title: T("视图"))
+        viewMenu.addItem(menuItem(T("重新加载"), #selector(reloadAction), "r"))
         viewMenu.addItem(.separator())
-        viewMenu.addItem(menuItem("Zoom In", #selector(zoomInAction), "+"))
-        viewMenu.addItem(menuItem("Zoom Out", #selector(zoomOutAction), "-"))
-        viewMenu.addItem(menuItem("Actual Size", #selector(zoomResetAction), "0"))
+        viewMenu.addItem(menuItem(T("放大"), #selector(zoomInAction), "+"))
+        viewMenu.addItem(menuItem(T("缩小"), #selector(zoomOutAction), "-"))
+        viewMenu.addItem(menuItem(T("实际大小"), #selector(zoomResetAction), "0"))
         viewMenu.addItem(.separator())
-        let fullScreen = NSMenuItem(title: "Toggle Full Screen", action: Selector(("toggleFullScreen:")), keyEquivalent: "f")
+        let fullScreen = NSMenuItem(title: T("切换全屏"), action: Selector(("toggleFullScreen:")), keyEquivalent: "f")
         fullScreen.keyEquivalentModifierMask = [.control, .command]
         viewMenu.addItem(fullScreen)
         viewItem.submenu = viewMenu
         main.addItem(viewItem)
 
         let windowItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "Window")
-        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let windowMenu = NSMenu(title: T("窗口"))
+        windowMenu.addItem(withTitle: T("最小化"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: T("关闭"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowItem.submenu = windowMenu
         main.addItem(windowItem)
 
@@ -278,13 +585,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     @objc private func changePortAction() {
         let alert = NSAlert()
-        alert.messageText = "Server Port"
-        alert.informativeText = "Pi Web will restart on the new port."
+        alert.messageText = T("服务器端口")
+        alert.informativeText = T("Pi Web 将在新端口上重启。")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
         field.stringValue = port
         alert.accessoryView = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: T("保存"))
+        alert.addButton(withTitle: T("取消"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -335,6 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         configuration.userContentController.addUserScript(shellScript)
         configuration.userContentController.add(WeakScriptMessageHandler(self), name: "piwebWindowDrag")
         configuration.userContentController.add(WeakScriptMessageHandler(self), name: "piwebNotify")
+        configuration.userContentController.add(WeakScriptMessageHandler(self), name: "piwebLang")
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -382,6 +690,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
         if message.name == "piwebNotify" {
             handleNotifyMessage(message.body)
+        }
+        if message.name == "piwebLang" {
+            if let dict = message.body as? [String: Any], let raw = dict["lang"] as? String {
+                DispatchQueue.main.async { self.applyShellLang(raw) }
+            }
         }
     }
 
@@ -485,7 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
         guard let payload = payloadURL,
               FileManager.default.fileExists(atPath: payload.appendingPathComponent("server.mjs").path) else {
-            fail("The app bundle is missing its payload (server.mjs). Rebuild the app.")
+            fail(T("应用缺少 payload（server.mjs），请重新构建应用。"))
             return
         }
         starting = true
@@ -512,7 +825,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             DispatchQueue.main.async {
                 guard let node else {
                     self.starting = false
-                    self.fail("Node.js \(minNodeMajor)+ was not found and this build has no bundled Node.js.\n\nInstall Node.js (Homebrew, nvm or the official installer), then reopen Pi Web. You can also point PIWEB_NODE at a node binary.")
+                    self.fail(self.T("未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。", ["version": String(minNodeMajor)]))
                     return
                 }
                 self.port = String(chosen)
@@ -528,7 +841,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         guard let payload = payloadURL else { return }
         guard let log = openLog() else {
             starting = false
-            fail("Could not open the log file at \(logURL.path).")
+            fail(T("无法打开日志文件：{path}", ["path": logURL.path]))
             return
         }
         let header = "\n=== \(ISO8601DateFormatter().string(from: Date())) piweb \(appVersion) port \(port) node \(node) ===\n"
@@ -579,7 +892,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             try process.run()
         } catch {
             starting = false
-            fail("Could not start Node.js at \(node): \(error.localizedDescription)")
+            fail(T("无法启动 Node.js（{path}）：{error}", ["path": node, "error": error.localizedDescription]))
             return
         }
         server = process
@@ -598,9 +911,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 if ready {
                     if showsWindow { self.showWindow(forceLoad: true) }
                 } else if process.isRunning {
-                    self.fail("The server did not respond within 30 seconds. Check the log: \(self.logURL.path)")
+                    self.fail(self.T("服务器在 30 秒内未响应。请检查日志：{path}", ["path": self.logURL.path]))
                 } else {
-                    self.fail("The Pi Web server exited right after starting. Check the log: \(self.logURL.path)")
+                    self.fail(self.T("Pi Web 服务器启动后立即退出。请检查日志：{path}", ["path": self.logURL.path]))
                 }
             }
         }
@@ -637,10 +950,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private func fail(_ message: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "\(appName) could not start"
+        alert.messageText = T("{app} 无法启动", ["app": appName])
         alert.informativeText = message
-        alert.addButton(withTitle: "Open Log")
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: T("打开日志"))
+        alert.addButton(withTitle: T("确定"))
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
             ensureLogFile()
@@ -756,7 +1069,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         downloadDestinations.removeValue(forKey: ObjectIdentifier(download))
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Download failed"
+        alert.messageText = T("下载失败")
         alert.informativeText = error.localizedDescription
         alert.runModal()
     }

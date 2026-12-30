@@ -1,4 +1,5 @@
 import type { SessionSummary } from "./types";
+import { localeTag, translate, type Lang } from "./i18n-core.ts";
 
 /** 会话是否进行中（运行中或等待用户确认/输入） */
 export function isSessionInProgress(s: SessionSummary): boolean {
@@ -24,7 +25,7 @@ export function sortMergedSessions(list: SessionSummary[]): SessionSummary[] {
   });
 }
 
-export type SessionDateLang = "zh" | "en";
+export type SessionDateLang = Lang;
 
 export interface MergedSessionGroup {
   /** 分组标识：in-progress 或本地日期 y-m-d */
@@ -42,9 +43,9 @@ function dayNumber(t: number): number {
 /** 日期分组标题：今天 / 昨天 / 星期几（最近一周）/ 月日（更早，跨年带年份） */
 export function sessionDateLabel(mtime: number, now: number, lang: SessionDateLang): string {
   const diff = dayNumber(now) - dayNumber(mtime);
-  if (diff === 0) return lang === "en" ? "Today" : "今天";
-  if (diff === 1) return lang === "en" ? "Yesterday" : "昨天";
-  const locale = lang === "en" ? "en-US" : "zh-CN";
+  if (diff === 0) return translate(lang, "今天");
+  if (diff === 1) return translate(lang, "昨天");
+  const locale = localeTag(lang);
   const d = new Date(mtime);
   if (diff > 1 && diff < 7) {
     return new Intl.DateTimeFormat(locale, { weekday: "long" }).format(d);
@@ -64,18 +65,18 @@ export function sessionDateLabel(mtime: number, now: number, lang: SessionDateLa
  */
 export function sessionRelativeTime(mtime: number, now: number, lang: SessionDateLang): string {
   const min = Math.floor((now - mtime) / 60_000);
-  if (min < 1) return lang === "en" ? "just now" : "刚刚";
-  if (min < 60) return lang === "en" ? `${min}m ago` : `${min} 分钟前`;
+  if (min < 1) return translate(lang, "刚刚");
+  if (min < 60) return translate(lang, "{n} 分钟前", { n: min });
   const dayDiff = dayNumber(now) - dayNumber(mtime);
   if (dayDiff === 0) {
     const hours = Math.floor(min / 60);
-    return lang === "en" ? `${hours}h ago` : `${hours} 小时前`;
+    return translate(lang, "{n} 小时前", { n: hours });
   }
-  if (dayDiff === 1) return lang === "en" ? "Yesterday" : "昨天";
-  if (dayDiff < 7) return lang === "en" ? `${dayDiff}d ago` : `${dayDiff} 天前`;
+  if (dayDiff === 1) return translate(lang, "昨天");
+  if (dayDiff < 7) return translate(lang, "{n} 天前", { n: dayDiff });
   const d = new Date(mtime);
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
-  const locale = lang === "en" ? "en-US" : "zh-CN";
+  const locale = localeTag(lang);
   return new Intl.DateTimeFormat(
     locale,
     sameYear ? { month: "numeric", day: "numeric" } : { year: "numeric", month: "numeric", day: "numeric" },
@@ -97,7 +98,7 @@ export function groupMergedSessions(
   if (inProgress.length > 0) {
     groups.push({
       key: "in-progress",
-      label: lang === "en" ? "In progress" : "进行中",
+      label: translate(lang, "进行中"),
       sessions: inProgress,
     });
   }

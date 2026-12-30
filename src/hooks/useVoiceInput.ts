@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getLang } from "../i18n";
+import { getLang, localeTag } from "../i18n";
 import {
   buildDictationText,
   collectSpeechTranscript,
@@ -212,7 +212,7 @@ export function useVoiceInput({ getInsertion, onText, disabled = false }: UseVoi
       return;
     }
     recognitionRef.current = rec;
-    rec.lang = getLang() === "en" ? "en-US" : "zh-CN";
+    rec.lang = localeTag(getLang());
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
@@ -358,7 +358,9 @@ export function useVoiceInput({ getInsertion, onText, disabled = false }: UseVoi
     committedTextRef.current = "";
     liveTextRef.current = "";
     windowStartRef.current = 0;
-    langRef.current = getLang() === "en" ? "en" : "zh";
+    // whisper 的 -l 参数：中文（含繁体）统一传 zh，日文 ja，俄文 ru，英文 en
+    const voiceLang = getLang();
+    langRef.current = voiceLang === "zh-TW" ? "zh" : voiceLang;
     setListening(true);
     clearNoticeTimer();
     setNotice(null);

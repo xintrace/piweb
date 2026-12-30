@@ -40,7 +40,7 @@ CI 由 `.github/workflows/release.yml` 在 `macos-15` 上执行同样的脚本�
 2. 运行 **PiWeb.exe**。
 3. 首次可能遇到 SmartScreen 提示（程序没有代码签名）：点「更多信息」→「仍要运行」。
 
-窗口菜单：
+窗口菜单（跟随界面语言切换为简体中文 / 繁體中文 / English / 日本語 / Русский，下列以英文界面为例）：
 
 - **File → Open in Browser** — 在默认浏览器打开当前地址
 - **File → Restart Server** — 重启后台服务并重新加载页面
@@ -48,7 +48,7 @@ CI 由 `.github/workflows/release.yml` 在 `macos-15` 上执行同样的脚本�
 - **View → Reload / Zoom** — 刷新页面、缩放（Ctrl+R、Ctrl+、Ctrl-、Ctrl+0）
 - **Help → Check for Updates…** — 检查并在线更新到最新版本（也可点击输入框底部的「可升级至 vX」）
 - **Help → Show Server Log** — 打开 `%LOCALAPPDATA%\PiWeb\server.log`
-- **Help → About Pi Web**
+- **Help → About Pi Web** — 关于窗口
 
 ## 文件与环境变量
 
@@ -58,6 +58,7 @@ CI 由 `.github/workflows/release.yml` 在 `macos-15` 上执行同样的脚本�
 | --- | --- |
 | `%LOCALAPPDATA%\PiWeb\server.log` | 后台 Node 服务日志 |
 | `%LOCALAPPDATA%\PiWeb\WebView2\` | WebView2 用户数据（与浏览器分开） |
+| `%LOCALAPPDATA%\PiWeb\lang.txt` | 桌面菜单语言（由界面语言自动同步） |
 
 - `PIWEB_PORT` — 覆盖默认端口 30142
 - `PIWEB_EMBED_NODE=0` — 构建时不内嵌 Node.js

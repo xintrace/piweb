@@ -240,7 +240,8 @@ src/
   messages.ts            会话条目 → UI 消息模型
   outline.ts             会话大纲与导航线节点合并
   types.ts               数据类型
-  i18n.ts, i18n-en.ts    双语文案（英文 / 中文，自动检测或持久化）
+  i18n.ts, i18n-core.ts   语言状态 + 纯 i18n 核心（语言标签、查表、服务端错误）
+  i18n-en.ts, i18n-zh-tw.ts, i18n-ja.ts, i18n-ru.ts  多语言词典（繁体中文 / 英文 / 日文 / 俄文）
   styles.css             全部样式（无 CSS/UI 框架）
   hooks/
     useRemote.ts         共享 Radius 远程状态 store（useSyncExternalStore + 单一 SSE）
@@ -283,4 +284,4 @@ npm run build      # 生产构建
 - **共享会话文件**：不要向同时被其他 pi 进程（例如本地 TUI 或 pi-web 实例）使用的会话发送消息。每个 piweb RPC 宿主都是独立的 `pi` 进程，会写入同一个会话 JSONL 文件。
 - **终端访问**：内嵌终端在运行 piweb 的机器上使用本地 PTY，默认以 `$SHELL`（macOS 上为 `/bin/zsh`）作为登录 shell。本地访问限制 loopback；通过 Radius 公网隧道访问时，只有机主本人（或用手机扫码以机主身份登录的设备）能连接终端——非机主隧道身份和只读围观链接都会被服务端拒绝。断开后空闲的 PTY 超过 `PIWEB_TERMINAL_IDLE_MS` 会自动清理。
 - **多窗口查看**：在其他标签页或窗口打开同一活跃会话时，切回时会从服务端的 `liveTurn` 缓存恢复流式文本和 thinking 快照。
-- **语言**：UI 文案以中文为键并附带英文词典；英文浏览器默认显示英文，其余默认显示中文（可在设置中调整）。
+- **语言**：UI 文案以简体中文为键，附带繁体中文、英文、日文、俄文四套词典。默认跟随浏览器语言（zh-CN / zh-TW / en / ja / ru，其余回退简体中文），可在设置中切换，选择保存在当前浏览器。

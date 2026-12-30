@@ -1,4 +1,5 @@
 import type { Message } from "./types";
+import { localeTag, type Lang } from "./i18n-core.ts";
 
 export type OutlineRole = "user" | "assistant";
 
@@ -91,11 +92,11 @@ export function filterOutline(items: OutlineItem[], query: string): OutlineItem[
 }
 
 /** 把时间戳格式化为 HH:MM；无效时间返回空字符串 */
-export function formatOutlineTime(timestamp: string | undefined, lang: "zh" | "en" = "zh"): string {
+export function formatOutlineTime(timestamp: string | undefined, lang: Lang = "zh"): string {
   if (!timestamp) return "";
   const d = new Date(timestamp);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString(lang === "en" ? "en-US" : "zh-CN", {
+  return d.toLocaleTimeString(localeTag(lang), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,

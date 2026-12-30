@@ -35,7 +35,7 @@ import { RemoteSettings } from "./RemoteSettings";
 import { askConfirm } from "./ConfirmHost";
 import { ConfigDetailNavigationContext, type ConfigDetailNavigation } from "./SettingsUi";
 import { SettingSelect, type SettingOption } from "./SettingSelect";
-import { useT, useLangPreference, setLangPreference, translate, getLang, translateServerError } from "../i18n";
+import { LANGS, isLangPreference, useT, useLangPreference, setLangPreference, translate, getLang, translateServerError } from "../i18n";
 import {
   CHAT_WIDTH_DEFAULT,
   CHAT_WIDTH_MAX,
@@ -141,6 +141,15 @@ const TOOL_DEFS = [
   { name: "tool_search", desc: "发现并加载延迟工具" },
 ];
 const TOOL_NAME_SET = new Set(TOOL_DEFS.map((t) => t.name));
+
+/** 界面语言下拉中的语言自称（不随界面语言翻译） */
+const LANG_LABELS: Record<string, string> = {
+  zh: "简体中文",
+  "zh-TW": "繁體中文",
+  en: "English",
+  ja: "日本語",
+  ru: "Русский",
+};
 
 const UNSET_OPTION: SettingOption = {
   value: "",
@@ -1325,10 +1334,9 @@ export function SettingsDialog({
                 value={langPref}
                 options={[
                   { value: "system", label: tr("跟随系统") },
-                  { value: "zh", label: "简体中文" },
-                  { value: "en", label: "English" },
+                  ...LANGS.map((code) => ({ value: code, label: LANG_LABELS[code] })),
                 ]}
-                onChange={(v) => setLangPreference(v === "zh" || v === "en" ? v : "system")}
+                onChange={(v) => setLangPreference(isLangPreference(v) ? v : "system")}
                 ariaLabel={tr("界面语言")}
               />
             </div>

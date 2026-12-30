@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -44,6 +45,353 @@ internal static class Program
     internal static Process? ServerProcess => server;
     internal static string LogPath => logPath;
 
+    // ── 桌面壳多语言（键为简体中文原文，与前端 src/i18n-*.ts 的桌面壳词条保持一致） ──
+
+    private static readonly Dictionary<string, Dictionary<string, string>> ShellStrings = new()
+    {
+        ["zh"] = new Dictionary<string, string>
+        {
+            ["关于 {app}"] = "关于 {app}",
+            ["检查更新…"] = "检查更新…",
+            ["在浏览器中打开"] = "在浏览器中打开",
+            ["显示服务日志"] = "显示服务日志",
+            ["重启服务"] = "重启服务",
+            ["端口…"] = "端口…",
+            ["隐藏 {app}"] = "隐藏 {app}",
+            ["退出 {app}"] = "退出 {app}",
+            ["重做"] = "重做",
+            ["剪切"] = "剪切",
+            ["粘贴"] = "粘贴",
+            ["视图"] = "视图",
+            ["放大"] = "放大",
+            ["缩小"] = "缩小",
+            ["实际大小"] = "实际大小",
+            ["切换全屏"] = "切换全屏",
+            ["窗口"] = "窗口",
+            ["最小化"] = "最小化",
+            ["文件菜单"] = "文件菜单",
+            ["退出"] = "退出",
+            ["帮助"] = "帮助",
+            ["关于 Pi Web"] = "关于 Pi Web",
+            ["服务器端口"] = "服务器端口",
+            ["Pi Web 将在新端口上重启。"] = "Pi Web 将在新端口上重启。",
+            ["打开日志"] = "打开日志",
+            ["下载失败"] = "下载失败",
+            ["{app} 无法启动"] = "{app} 无法启动",
+            ["应用缺少 payload（server.mjs），请重新构建应用。"] = "应用缺少 payload（server.mjs），请重新构建应用。",
+            ["未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。"] = "未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。",
+            ["无法打开日志文件：{path}"] = "无法打开日志文件：{path}",
+            ["无法启动 Node.js（{path}）：{error}"] = "无法启动 Node.js（{path}）：{error}",
+            ["服务器在 30 秒内未响应。请检查日志：{path}"] = "服务器在 30 秒内未响应。请检查日志：{path}",
+            ["Pi Web 服务器启动后立即退出。请检查日志：{path}"] = "Pi Web 服务器启动后立即退出。请检查日志：{path}",
+            ["用于 pi coding agent 的本地 Web 客户端。"] = "用于 pi coding agent 的本地 Web 客户端。",
+            ["{app} 缺少内置文件（node.exe / server.mjs）。"] = "{app} 缺少内置文件（node.exe / server.mjs）。",
+            ["无法启动 Node.js：{error}"] = "无法启动 Node.js：{error}",
+            ["Pi Web 服务器没有响应。"] = "Pi Web 服务器没有响应。",
+            ["打开服务器日志？"] = "打开服务器日志？",
+            ["无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。"] = "无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。",
+            ["重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。"] = "重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。",
+            ["编辑"] = "编辑",
+            ["撤销"] = "撤销",
+            ["复制"] = "复制",
+            ["全选"] = "全选",
+            ["重新加载"] = "重新加载",
+            ["关闭"] = "关闭",
+            ["保存"] = "保存",
+            ["取消"] = "取消",
+            ["确定"] = "确定",
+        },
+        ["zh-TW"] = new Dictionary<string, string>
+        {
+            ["关于 {app}"] = "關於 {app}",
+            ["检查更新…"] = "檢查更新…",
+            ["在浏览器中打开"] = "在瀏覽器中開啟",
+            ["显示服务日志"] = "顯示伺服器日誌",
+            ["重启服务"] = "重新啟動伺服器",
+            ["端口…"] = "埠…",
+            ["隐藏 {app}"] = "隱藏 {app}",
+            ["退出 {app}"] = "結束 {app}",
+            ["重做"] = "重做",
+            ["剪切"] = "剪下",
+            ["粘贴"] = "貼上",
+            ["视图"] = "檢視",
+            ["放大"] = "放大",
+            ["缩小"] = "縮小",
+            ["实际大小"] = "實際大小",
+            ["切换全屏"] = "切換全螢幕",
+            ["窗口"] = "視窗",
+            ["最小化"] = "最小化",
+            ["文件菜单"] = "檔案",
+            ["退出"] = "結束",
+            ["帮助"] = "說明",
+            ["关于 Pi Web"] = "關於 Pi Web",
+            ["服务器端口"] = "伺服器埠",
+            ["Pi Web 将在新端口上重启。"] = "Pi Web 將在新埠上重新啟動。",
+            ["打开日志"] = "開啟日誌",
+            ["下载失败"] = "下載失敗",
+            ["{app} 无法启动"] = "{app} 無法啟動",
+            ["应用缺少 payload（server.mjs），请重新构建应用。"] = "應用程式缺少 payload（server.mjs），請重新建置應用程式。",
+            ["未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。"] = "未找到 Node.js {version}+，且此建置未內嵌 Node.js。請安裝 Node.js（Homebrew、nvm 或官方安裝程式），然後重新開啟 Pi Web。也可以透過 PIWEB_NODE 指定 node 執行檔路徑。",
+            ["无法打开日志文件：{path}"] = "無法開啟日誌檔案：{path}",
+            ["无法启动 Node.js（{path}）：{error}"] = "無法啟動 Node.js（{path}）：{error}",
+            ["服务器在 30 秒内未响应。请检查日志：{path}"] = "伺服器在 30 秒內沒有回應。請檢查日誌：{path}",
+            ["Pi Web 服务器启动后立即退出。请检查日志：{path}"] = "Pi Web 伺服器啟動後立即結束。請檢查日誌：{path}",
+            ["用于 pi coding agent 的本地 Web 客户端。"] = "用於 pi coding agent 的本地 Web 用戶端。",
+            ["{app} 缺少内置文件（node.exe / server.mjs）。"] = "{app} 缺少內建檔案（node.exe / server.mjs）。",
+            ["无法启动 Node.js：{error}"] = "無法啟動 Node.js：{error}",
+            ["Pi Web 服务器没有响应。"] = "Pi Web 伺服器沒有響應。",
+            ["打开服务器日志？"] = "開啟伺服器日誌？",
+            ["无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。"] = "無法初始化內建瀏覽器（WebView2）：{error}\n\nPi Web 將在預設瀏覽器中開啟。",
+            ["重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。"] = "重新啟動後伺服器沒有回應。請在「說明 → 顯示伺服器日誌」中查看日誌。",
+            ["编辑"] = "編輯",
+            ["撤销"] = "撤銷",
+            ["复制"] = "複製",
+            ["全选"] = "全選",
+            ["重新加载"] = "重新載入",
+            ["关闭"] = "關閉",
+            ["保存"] = "儲存",
+            ["取消"] = "取消",
+            ["确定"] = "確定",
+        },
+        ["en"] = new Dictionary<string, string>
+        {
+            ["关于 {app}"] = "About {app}",
+            ["检查更新…"] = "Check for Updates…",
+            ["在浏览器中打开"] = "Open in Browser",
+            ["显示服务日志"] = "Show Server Log",
+            ["重启服务"] = "Restart Server",
+            ["端口…"] = "Port…",
+            ["隐藏 {app}"] = "Hide {app}",
+            ["退出 {app}"] = "Quit {app}",
+            ["重做"] = "Redo",
+            ["剪切"] = "Cut",
+            ["粘贴"] = "Paste",
+            ["视图"] = "View",
+            ["放大"] = "Zoom In",
+            ["缩小"] = "Zoom Out",
+            ["实际大小"] = "Actual Size",
+            ["切换全屏"] = "Toggle Full Screen",
+            ["窗口"] = "Window",
+            ["最小化"] = "Minimize",
+            ["文件菜单"] = "File",
+            ["退出"] = "Exit",
+            ["帮助"] = "Help",
+            ["关于 Pi Web"] = "About Pi Web",
+            ["服务器端口"] = "Server Port",
+            ["Pi Web 将在新端口上重启。"] = "Pi Web will restart on the new port.",
+            ["打开日志"] = "Open Log",
+            ["下载失败"] = "Download failed",
+            ["{app} 无法启动"] = "{app} could not start",
+            ["应用缺少 payload（server.mjs），请重新构建应用。"] = "The app bundle is missing its payload (server.mjs). Rebuild the app.",
+            ["未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。"] = "Node.js {version}+ was not found and this build has no bundled Node.js. Install Node.js (Homebrew, nvm or the official installer), then reopen Pi Web. You can also point PIWEB_NODE at a node binary.",
+            ["无法打开日志文件：{path}"] = "Could not open the log file at {path}.",
+            ["无法启动 Node.js（{path}）：{error}"] = "Could not start Node.js at {path}: {error}",
+            ["服务器在 30 秒内未响应。请检查日志：{path}"] = "The server did not respond within 30 seconds. Check the log: {path}",
+            ["Pi Web 服务器启动后立即退出。请检查日志：{path}"] = "The Pi Web server exited right after starting. Check the log: {path}",
+            ["用于 pi coding agent 的本地 Web 客户端。"] = "Local web client for the pi coding agent.",
+            ["{app} 缺少内置文件（node.exe / server.mjs）。"] = "{app} is missing its bundled files (node.exe / server.mjs).",
+            ["无法启动 Node.js：{error}"] = "Could not start Node.js: {error}",
+            ["Pi Web 服务器没有响应。"] = "The Pi Web server did not respond.",
+            ["打开服务器日志？"] = "Open the server log?",
+            ["无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。"] = "Could not initialise the built-in browser (WebView2): {error}\n\nPi Web will open in your default browser instead.",
+            ["重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。"] = "The server did not respond after restarting. Check the log in Help → Show Server Log.",
+            ["编辑"] = "Edit",
+            ["撤销"] = "Undo",
+            ["复制"] = "Copy",
+            ["全选"] = "Select all",
+            ["重新加载"] = "Reload",
+            ["关闭"] = "Close",
+            ["保存"] = "Save",
+            ["取消"] = "Cancel",
+            ["确定"] = "OK",
+        },
+        ["ja"] = new Dictionary<string, string>
+        {
+            ["关于 {app}"] = "{app}について",
+            ["检查更新…"] = "アップデートを確認…",
+            ["在浏览器中打开"] = "ブラウザで開く",
+            ["显示服务日志"] = "サーバーログを表示",
+            ["重启服务"] = "サーバーを再起動",
+            ["端口…"] = "ポート…",
+            ["隐藏 {app}"] = "{app}を隠す",
+            ["退出 {app}"] = "{app}を終了",
+            ["重做"] = "やり直す",
+            ["剪切"] = "切り取り",
+            ["粘贴"] = "貼り付け",
+            ["视图"] = "表示",
+            ["放大"] = "拡大",
+            ["缩小"] = "縮小",
+            ["实际大小"] = "実際のサイズ",
+            ["切换全屏"] = "フルスクリーンを切り替え",
+            ["窗口"] = "ウィンドウ",
+            ["最小化"] = "最小化",
+            ["文件菜单"] = "ファイル",
+            ["退出"] = "終了",
+            ["帮助"] = "ヘルプ",
+            ["关于 Pi Web"] = "Pi Web について",
+            ["服务器端口"] = "サーバーポート",
+            ["Pi Web 将在新端口上重启。"] = "Pi Web は新しいポートで再起動します。",
+            ["打开日志"] = "ログを開く",
+            ["下载失败"] = "ダウンロードに失敗しました",
+            ["{app} 无法启动"] = "{app} を起動できません",
+            ["应用缺少 payload（server.mjs），请重新构建应用。"] = "アプリに payload（server.mjs）が含まれていません。アプリを再ビルドしてください。",
+            ["未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。"] = "Node.js {version}+ が見つからず、このビルドには Node.js が組み込まれていません。Node.js（Homebrew、nvm、または公式インストーラー）をインストールしてから、Pi Web を再度開いてください。PIWEB_NODE で node バイナリのパスを指定することもできます。",
+            ["无法打开日志文件：{path}"] = "ログファイルを開けません：{path}",
+            ["无法启动 Node.js（{path}）：{error}"] = "Node.js（{path}）を起動できません：{error}",
+            ["服务器在 30 秒内未响应。请检查日志：{path}"] = "サーバーが 30 秒以内に応答しませんでした。ログを確認してください：{path}",
+            ["Pi Web 服务器启动后立即退出。请检查日志：{path}"] = "Pi Web サーバーが起動後すぐに終了しました。ログを確認してください：{path}",
+            ["用于 pi coding agent 的本地 Web 客户端。"] = "pi coding agent 向けのローカル Web クライアントです。",
+            ["{app} 缺少内置文件（node.exe / server.mjs）。"] = "{app} に同梱ファイル（node.exe / server.mjs）がありません。",
+            ["无法启动 Node.js：{error}"] = "Node.js を起動できません：{error}",
+            ["Pi Web 服务器没有响应。"] = "Pi Web サーバーが応答しません。",
+            ["打开服务器日志？"] = "サーバーログを開きますか？",
+            ["无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。"] = "内蔵ブラウザー（WebView2）を初期化できません：{error}\n\nPi Web はデフォルトのブラウザーで開きます。",
+            ["重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。"] = "再起動後にサーバーが応答しません。「ヘルプ → サーバーログを表示」でログを確認してください。",
+            ["编辑"] = "編集",
+            ["撤销"] = "元に戻す",
+            ["复制"] = "コピー",
+            ["全选"] = "すべて選択",
+            ["重新加载"] = "再読み込み",
+            ["关闭"] = "閉じる",
+            ["保存"] = "保存",
+            ["取消"] = "キャンセル",
+            ["确定"] = "OK",
+        },
+        ["ru"] = new Dictionary<string, string>
+        {
+            ["关于 {app}"] = "О программе {app}",
+            ["检查更新…"] = "Проверить обновления…",
+            ["在浏览器中打开"] = "Открыть в браузере",
+            ["显示服务日志"] = "Показать журнал сервера",
+            ["重启服务"] = "Перезапустить сервер",
+            ["端口…"] = "Порт…",
+            ["隐藏 {app}"] = "Скрыть {app}",
+            ["退出 {app}"] = "Завершить {app}",
+            ["重做"] = "Повторить",
+            ["剪切"] = "Вырезать",
+            ["粘贴"] = "Вставить",
+            ["视图"] = "Вид",
+            ["放大"] = "Увеличить",
+            ["缩小"] = "Уменьшить",
+            ["实际大小"] = "Фактический размер",
+            ["切换全屏"] = "Переключить полноэкранный режим",
+            ["窗口"] = "Окно",
+            ["最小化"] = "Свернуть",
+            ["文件菜单"] = "Файл",
+            ["退出"] = "Выйти",
+            ["帮助"] = "Справка",
+            ["关于 Pi Web"] = "О Pi Web",
+            ["服务器端口"] = "Порт сервера",
+            ["Pi Web 将在新端口上重启。"] = "Pi Web перезапустится на новом порту.",
+            ["打开日志"] = "Открыть журнал",
+            ["下载失败"] = "Ошибка загрузки",
+            ["{app} 无法启动"] = "Не удалось запустить {app}",
+            ["应用缺少 payload（server.mjs），请重新构建应用。"] = "В приложении отсутствует payload (server.mjs). Пересоберите приложение.",
+            ["未找到 Node.js {version}+，且此构建未内嵌 Node.js。请安装 Node.js（Homebrew、nvm 或官方安装包），然后重新打开 Pi Web。也可以通过 PIWEB_NODE 指定 node 二进制路径。"] = "Node.js {version}+ не найден, а в этой сборке Node.js не встроен. Установите Node.js (Homebrew, nvm или официальный установщик), затем снова откройте Pi Web. Также можно указать путь к бинарному файлу node через PIWEB_NODE.",
+            ["无法打开日志文件：{path}"] = "Не удалось открыть файл журнала: {path}",
+            ["无法启动 Node.js（{path}）：{error}"] = "Не удалось запустить Node.js ({path}): {error}",
+            ["服务器在 30 秒内未响应。请检查日志：{path}"] = "Сервер не ответил в течение 30 секунд. Проверьте журнал: {path}",
+            ["Pi Web 服务器启动后立即退出。请检查日志：{path}"] = "Сервер Pi Web завершился сразу после запуска. Проверьте журнал: {path}",
+            ["用于 pi coding agent 的本地 Web 客户端。"] = "Локальный веб-клиент для pi coding agent.",
+            ["{app} 缺少内置文件（node.exe / server.mjs）。"] = "В {app} отсутствуют встроенные файлы (node.exe / server.mjs).",
+            ["无法启动 Node.js：{error}"] = "Не удалось запустить Node.js: {error}",
+            ["Pi Web 服务器没有响应。"] = "Сервер Pi Web не отвечает.",
+            ["打开服务器日志？"] = "Открыть журнал сервера?",
+            ["无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。"] = "Не удалось инициализировать встроенный браузер (WebView2): {error}\n\nPi Web откроется в браузере по умолчанию.",
+            ["重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。"] = "Сервер не отвечает после перезапуска. Проверьте журнал в меню «Справка → Показать журнал сервера».",
+            ["编辑"] = "Редактировать",
+            ["撤销"] = "Отменить",
+            ["复制"] = "Копировать",
+            ["全选"] = "Выбрать все",
+            ["重新加载"] = "Перезагрузить",
+            ["关闭"] = "Закрыть",
+            ["保存"] = "Сохранить",
+            ["取消"] = "Отмена",
+            ["确定"] = "ОК",
+        },
+    };
+
+    private static string shellLang = "zh";
+    internal static string ShellLang => shellLang;
+
+    /// <summary>把语言标签（zh-TW / zh-Hant-TW / ja-JP / ru-RU …）归一化为桌面壳支持的语言码</summary>
+    private static string NormalizeShellLang(string? raw)
+    {
+        var s = (raw ?? "").Trim().ToLowerInvariant().Replace('_', '-');
+        if (s.Length == 0 || s == "system") return "zh";
+        if (s.StartsWith("zh"))
+        {
+            if (s.StartsWith("zh-tw") || s.StartsWith("zh-hk") || s.StartsWith("zh-mo") || s.Contains("hant")) return "zh-TW";
+            return "zh";
+        }
+        if (s.StartsWith("ja")) return "ja";
+        if (s.StartsWith("ru")) return "ru";
+        if (s.StartsWith("en")) return "en";
+        return "zh";
+    }
+
+    /// <summary>系统首选语言对应的桌面壳语言码</summary>
+    private static string SystemShellLang() => NormalizeShellLang(CultureInfo.CurrentUICulture.Name);
+
+    /// <summary>以简体中文原文为键，按当前语言查表并替换 {name} 占位符</summary>
+    internal static string T(string key, params (string Name, string Value)[] vars)
+    {
+        if (!ShellStrings.TryGetValue(shellLang, out var dict) || !dict.TryGetValue(key, out var outText))
+        {
+            if (!ShellStrings["zh"].TryGetValue(key, out outText)) outText = key;
+        }
+        foreach (var (name, value) in vars)
+        {
+            outText = outText.Replace("{" + name + "}", value);
+        }
+        return outText;
+    }
+
+    /// <summary>页面同步语言后调用：保存偏好并返回是否需要重建菜单</summary>
+    internal static bool ApplyShellLang(string? raw)
+    {
+        var next = NormalizeShellLang(raw);
+        if (next == shellLang) return false;
+        shellLang = next;
+        SaveShellLang();
+        return true;
+    }
+
+    private static string ShellLangPath => Path.Combine(dataDir, "lang.txt");
+
+    private static void SaveShellLang()
+    {
+        try
+        {
+            File.WriteAllText(ShellLangPath, shellLang, Encoding.UTF8);
+        }
+        catch
+        {
+            // 保存失败不影响运行
+        }
+    }
+
+    private static void LoadShellLang()
+    {
+        try
+        {
+            if (File.Exists(ShellLangPath))
+            {
+                var saved = File.ReadAllText(ShellLangPath, Encoding.UTF8).Trim();
+                if (saved.Length > 0)
+                {
+                    shellLang = NormalizeShellLang(saved);
+                    return;
+                }
+            }
+        }
+        catch
+        {
+            // 读取失败回退系统语言
+        }
+        shellLang = SystemShellLang();
+    }
+
     [STAThread]
     private static void Main()
     {
@@ -61,6 +409,7 @@ internal static class Program
             Directory.CreateDirectory(dataDir);
             logPath = Path.Combine(dataDir, "server.log");
             nodeDir = Path.Combine(payloadDir, "node");
+            LoadShellLang();
 
             if (int.TryParse(Environment.GetEnvironmentVariable("PIWEB_PORT"), out var envPort) &&
                 envPort >= 1 && envPort <= 65535)
@@ -84,7 +433,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"{AppName} could not start:\n{ex.Message}", AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(T("{app} 无法启动", ("app", AppName)) + ":\n" + ex.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
@@ -172,7 +521,7 @@ internal static class Program
         var serverScript = Path.Combine(payloadDir, "server.mjs");
         if (!File.Exists(node) || !File.Exists(serverScript))
         {
-            MessageBox.Show($"{AppName} is missing its bundled files (node.exe / server.mjs).", AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(T("{app} 缺少内置文件（node.exe / server.mjs）。", ("app", AppName)), AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
         try
@@ -210,7 +559,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Could not start Node.js:\n{ex.Message}", AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(T("无法启动 Node.js：{error}", ("error", ex.Message)), AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
@@ -368,18 +717,18 @@ internal sealed class MainForm : Form
     {
         var menu = new MenuStrip();
 
-        var file = new ToolStripMenuItem("&File");
-        file.DropDownItems.Add("Open in &Browser", null, (_, _) => Program.OpenUrl(serverUrl));
-        file.DropDownItems.Add("&Restart Server", null, async (_, _) => await RestartAsync());
+        var file = new ToolStripMenuItem(Program.T("文件菜单"));
+        file.DropDownItems.Add(Program.T("在浏览器中打开"), null, (_, _) => Program.OpenUrl(serverUrl));
+        file.DropDownItems.Add(Program.T("重启服务"), null, async (_, _) => await RestartAsync());
         file.DropDownItems.Add(new ToolStripSeparator());
-        file.DropDownItems.Add("E&xit", null, (_, _) => Close());
+        file.DropDownItems.Add(Program.T("退出"), null, (_, _) => Close());
         menu.Items.Add(file);
 
-        var view = new ToolStripMenuItem("&View");
-        var reload = new ToolStripMenuItem("&Reload", null, (_, _) => Reload()) { ShortcutKeys = Keys.Control | Keys.R };
-        var zoomIn = new ToolStripMenuItem("Zoom &In", null, (_, _) => Zoom(0.1)) { ShortcutKeys = Keys.Control | Keys.Oemplus };
-        var zoomOut = new ToolStripMenuItem("Zoom &Out", null, (_, _) => Zoom(-0.1)) { ShortcutKeys = Keys.Control | Keys.OemMinus };
-        var actualSize = new ToolStripMenuItem("&Actual Size", null, (_, _) => Zoom(0, reset: true)) { ShortcutKeys = Keys.Control | Keys.D0 };
+        var view = new ToolStripMenuItem(Program.T("视图"));
+        var reload = new ToolStripMenuItem(Program.T("重新加载"), null, (_, _) => Reload()) { ShortcutKeys = Keys.Control | Keys.R };
+        var zoomIn = new ToolStripMenuItem(Program.T("放大"), null, (_, _) => Zoom(0.1)) { ShortcutKeys = Keys.Control | Keys.Oemplus };
+        var zoomOut = new ToolStripMenuItem(Program.T("缩小"), null, (_, _) => Zoom(-0.1)) { ShortcutKeys = Keys.Control | Keys.OemMinus };
+        var actualSize = new ToolStripMenuItem(Program.T("实际大小"), null, (_, _) => Zoom(0, reset: true)) { ShortcutKeys = Keys.Control | Keys.D0 };
         view.DropDownItems.Add(reload);
         view.DropDownItems.Add(new ToolStripSeparator());
         view.DropDownItems.Add(zoomIn);
@@ -387,13 +736,34 @@ internal sealed class MainForm : Form
         view.DropDownItems.Add(actualSize);
         menu.Items.Add(view);
 
-        var help = new ToolStripMenuItem("&Help");
-        help.DropDownItems.Add("Check for &Updates…", null, (_, _) => CheckForUpdates());
-        help.DropDownItems.Add("Show Server &Log", null, (_, _) => Program.OpenUrl(Program.LogPath));
-        help.DropDownItems.Add("&About Pi Web", null, (_, _) => MessageBox.Show(this, "Pi Web\nLocal web client for the pi coding agent.\nhttps://github.com/xintrace/piweb", "Pi Web", MessageBoxButtons.OK, MessageBoxIcon.Information));
+        var help = new ToolStripMenuItem(Program.T("帮助"));
+        help.DropDownItems.Add(Program.T("检查更新…"), null, (_, _) => CheckForUpdates());
+        help.DropDownItems.Add(Program.T("显示服务日志"), null, (_, _) => Program.OpenUrl(Program.LogPath));
+        help.DropDownItems.Add(Program.T("关于 Pi Web"), null, (_, _) => MessageBox.Show(
+            this,
+            "Pi Web\n" + Program.T("用于 pi coding agent 的本地 Web 客户端。") + "\nhttps://github.com/xintrace/piweb",
+            "Pi Web",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information));
         menu.Items.Add(help);
 
         MainMenuStrip = menu;
+    }
+
+    /// <summary>页面切换界面语言后重建原生菜单</summary>
+    private void RebuildMenuForLang()
+    {
+        var previous = MainMenuStrip;
+        BuildMenu();
+        if (previous != null && !ReferenceEquals(previous, MainMenuStrip))
+        {
+            Controls.Remove(previous);
+            previous.Dispose();
+        }
+        if (MainMenuStrip != null && !Controls.Contains(MainMenuStrip))
+        {
+            Controls.Add(MainMenuStrip);
+        }
     }
 
     private async void CheckForUpdates()
@@ -456,7 +826,7 @@ internal sealed class MainForm : Form
             webViewReady = true;
             if (!await Program.WaitForReadyAsync(port, Program.ServerProcess))
             {
-                var result = MessageBox.Show(this, "The Pi Web server did not respond.\nOpen the server log?", "Pi Web", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                var result = MessageBox.Show(this, Program.T("Pi Web 服务器没有响应。") + "\n" + Program.T("打开服务器日志？"), "Pi Web", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (result == DialogResult.Yes) Program.OpenUrl(Program.LogPath);
                 return;
             }
@@ -465,7 +835,7 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             // 常见原因：未安装 Microsoft Edge WebView2 Runtime
-            MessageBox.Show(this, $"Could not initialise the built-in browser (WebView2):\n{ex.Message}\n\nPi Web will open in your default browser instead.", "Pi Web", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, Program.T("无法初始化内置浏览器（WebView2）：{error}\n\nPi Web 将在默认浏览器中打开。", ("error", ex.Message)), "Pi Web", MessageBoxButtons.OK, MessageBoxIcon.Information);
             Program.OpenUrl(serverUrl);
         }
     }
@@ -477,7 +847,15 @@ internal sealed class MainForm : Form
             var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
             if (data == null) return;
             var kind = data.TryGetValue("type", out var kindObj) ? Convert.ToString(kindObj) : null;
-            if (kind == "notify")
+            if (kind == "lang")
+            {
+                var lang = data.TryGetValue("lang", out var langObj) ? Convert.ToString(langObj) : null;
+                if (Program.ApplyShellLang(lang))
+                {
+                    BeginInvoke(new Action(RebuildMenuForLang));
+                }
+            }
+            else if (kind == "notify")
             {
                 var title = data.TryGetValue("title", out var t) ? Convert.ToString(t) ?? "" : "";
                 var body = data.TryGetValue("body", out var b) ? Convert.ToString(b) ?? "" : "";
@@ -587,7 +965,7 @@ internal sealed class MainForm : Form
         }
         else
         {
-            MessageBox.Show(this, "The server did not respond after restarting. Check the log in Help → Show Server Log.", "Pi Web", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, Program.T("重启后服务器没有响应。请在「帮助 → 显示服务日志」中查看日志。"), "Pi Web", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 }

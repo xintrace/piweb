@@ -3844,6 +3844,15 @@ export function App() {
                   {t.actionLabel}
                 </button>
               )}
+              <button
+                type="button"
+                className="notice-close"
+                aria-label={tr("关闭")}
+                title={tr("关闭")}
+                onClick={() => dismissToast(t.id)}
+              >
+                <CloseIcon size={12} />
+              </button>
             </div>
           ))}
         </div>

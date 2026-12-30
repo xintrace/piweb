@@ -152,7 +152,7 @@ export function AccountFooter({ onOpenSettings }: AccountFooterProps) {
               >
                 <span className="sb-menu-l"><GlobeIcon size={14} /><span>{tr("远程与设备")}</span></span>
                 <span className={`sb-menu-state${online ? " green" : ""}`}>
-                  {online ? "Online" : connecting ? tr("连接中") : tr("已关闭")}
+                  {online ? tr("在线") : connecting ? tr("连接中") : tr("未开启")}
                 </span>
               </button>
               {online && (
