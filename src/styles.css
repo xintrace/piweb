@@ -832,13 +832,17 @@ html.piweb-macos-shell .sb-history {
 }
 .hint {
   max-width: var(--chat-max-width, 1040px); margin: 5px auto 0; padding: 0 3px 0 7px;
-  display: flex; flex-wrap: wrap; gap: 4px 14px;
+  display: flex; flex-wrap: nowrap; gap: 14px;
   font: calc(13px * var(--ui-scale)) var(--font-sans); color: var(--muted);
   font-weight: 300;
 }
-.hint .grow { flex: 1 1 8px; min-width: 0; }
-/* 快捷键提示不参与压缩，空间不足时整体换行而不是逐字竖排 */
+.hint .grow { flex: 1 1 0; min-width: 0; }
+/* 快捷键提示不参与压缩，始终保持单行 */
 .hint-keys { flex: none; white-space: nowrap; }
+/* 空间不足时模型名可省略收缩，其余项保持固定宽度，避免整行折到第二行 */
+.hint .model-hint-menu { flex: 0 1 auto; min-width: 0; }
+.hint .model-hint-menu .hint-btn { min-width: 0; max-width: 100%; }
+.hint .model-hint-menu .hint-btn-text { flex: 0 1 auto; min-width: 0; max-width: 240px; }
 
 /* ===== 右侧面板 ===== */
 .panel {

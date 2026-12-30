@@ -148,8 +148,6 @@ interface ComposerProps {
   draftEmpty?: boolean;
   /** 手机等窄屏模式：精简 placeholder 与底部提示，避免拥挤 */
   compact?: boolean;
-  /** 桌面 app 模式：版本检测（版本号与检查更新）只在 app 端显示 */
-  desktop?: boolean;
   /** disabled 时输入框的提示文案（如历史分支只读提示） */
   disabledPlaceholder?: string;
   /** 项目目录：提供时启用输入框 @ 引用项目文件补全 */
@@ -196,7 +194,6 @@ export function Composer({
   isNew = false,
   draftEmpty = false,
   compact = false,
-  desktop = false,
   disabledPlaceholder,
   cwd = null,
   sessionCandidates,
@@ -219,6 +216,9 @@ export function Composer({
   const [dragOver, setDragOver] = useState(false);
   /** 输入框是否聚焦：仅聚焦时在底部显示 Enter 快捷键提示，减少常驻噪音 */
   const [focused, setFocused] = useState(false);
+  /** 底部提示行宽度档位：宽度不够时依次隐藏 @ 引用提示和快捷键提示，保持单行 */
+  const hintRef = useRef<HTMLDivElement>(null);
+  const [hintFit, setHintFit] = useState<"full" | "no-refs" | "min">("full");
   const [commands, setCommands] = useState<CommandInfo[] | null>(null);
   const [cmdIndex, setCmdIndex] = useState(0);
   const [cmdDismissed, setCmdDismissed] = useState(false);
@@ -233,6 +233,19 @@ export function Composer({
   /** 输入法组合结束时刻：部分浏览器先触发 compositionend 再派发 Enter keydown */
   const compositionEndedAtRef = useRef(0);
   const sourceKey = commandsSource ? `${commandsSource.cwd}\n${commandsSource.sessionFile}` : "";
+
+  // 底部提示行按实际宽度分档：避免在窄窗口/侧栏展开时折成第二行被裁切
+  useEffect(() => {
+    const el = hintRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0].contentRect.width;
+      const next = w >= 930 ? "full" : w >= 700 ? "no-refs" : "min";
+      setHintFit((prev) => (prev === next ? prev : next));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // 语音输入：识别结果插入到当前光标位置（未聚焦过输入框时追加到末尾）
   const getVoiceInsertion = () => {
@@ -1004,7 +1017,7 @@ export function Composer({
           {tr(voice.notice.key)}
         </div>
       )}
-      <div className="hint">
+      <div className="hint" ref={hintRef}>
         <div className="hint-controls">
           {running && onToggleQueueMode && (
             <button
@@ -1018,7 +1031,7 @@ export function Composer({
             </button>
           )}
           {controls}
-          {focused && !compact && !running && !value.trim() && (
+          {focused && !compact && !running && !value.trim() && hintFit === "full" && (
             <span className="hint-keys">{tr("@ 文件 · # 会话 · / 命令 · ! shell")}</span>
           )}
         </div>
@@ -1031,14 +1044,14 @@ export function Composer({
                 {tr("shell · Enter 执行")}
               </span>
             )}
-            {desktop && <VersionStatus />}
+            <VersionStatus />
           </div>
         ) : (
           <>
             <div className="hint-info">
               {meta}
               {status}
-              {desktop && <VersionStatus compact />}
+              <VersionStatus compact />
               {running && <span className="hint-keys">{tr("Esc 中断")}</span>}
               {!running && value.startsWith("!") && (
                 <span className="hint-shell hint-keys">
@@ -1047,7 +1060,7 @@ export function Composer({
                 </span>
               )}
             </div>
-            {focused && !running && !value.startsWith("!") && (
+            {focused && !running && !value.startsWith("!") && hintFit !== "min" && (
               <span className="hint-keys">{tr("Enter 发送 · Shift+Enter 换行")}</span>
             )}
           </>
