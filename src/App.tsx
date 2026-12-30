@@ -3722,13 +3722,14 @@ export function App() {
                 role="tab"
                 aria-selected={!activeSideTabId}
                 className="main-tab-select"
-                title={onDraft ? (current?.name ? tr(current.name) : "piweb") : tr("双击重命名")}
+                title={`${current?.name ? tr(current.name) : "piweb"}\n${tr("双击重命名")}`}
                 onDoubleClick={onDraft ? undefined : startRename}
                 onClick={() => {
                   setActiveSideTabId(null);
                   setFocusTick((v) => v + 1);
                 }}
               >
+                {!renaming && (streaming || pendingSend || Boolean(bashRun)) && <SideLoading />}
                 {renaming ? (
                   <input
                     className="rename-input"

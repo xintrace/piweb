@@ -59,6 +59,30 @@ export function sessionDateLabel(mtime: number, now: number, lang: SessionDateLa
 }
 
 /**
+ * 会话行的相对时间短标签：刚刚 / N 分钟前 / N 小时前 / 昨天 / N 天前 / 月日。
+ * 用于侧边栏会话标题下的第二行元信息（比日期分组标题更精确到“最近活跃”）。
+ */
+export function sessionRelativeTime(mtime: number, now: number, lang: SessionDateLang): string {
+  const min = Math.floor((now - mtime) / 60_000);
+  if (min < 1) return lang === "en" ? "just now" : "刚刚";
+  if (min < 60) return lang === "en" ? `${min}m ago` : `${min} 分钟前`;
+  const dayDiff = dayNumber(now) - dayNumber(mtime);
+  if (dayDiff === 0) {
+    const hours = Math.floor(min / 60);
+    return lang === "en" ? `${hours}h ago` : `${hours} 小时前`;
+  }
+  if (dayDiff === 1) return lang === "en" ? "Yesterday" : "昨天";
+  if (dayDiff < 7) return lang === "en" ? `${dayDiff}d ago` : `${dayDiff} 天前`;
+  const d = new Date(mtime);
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  const locale = lang === "en" ? "en-US" : "zh-CN";
+  return new Intl.DateTimeFormat(
+    locale,
+    sameYear ? { month: "numeric", day: "numeric" } : { year: "numeric", month: "numeric", day: "numeric" },
+  ).format(d);
+}
+
+/**
  * 合并视图分组：进行中的会话单独置顶为一组，其余按本地自然日分组，
  * 日期分组按最近时间降序，组内会话按时间降序。
  */

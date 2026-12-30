@@ -217,6 +217,8 @@ export function Composer({
   const historyNavValueRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
+  /** 输入框是否聚焦：仅聚焦时在底部显示 Enter 快捷键提示，减少常驻噪音 */
+  const [focused, setFocused] = useState(false);
   const [commands, setCommands] = useState<CommandInfo[] | null>(null);
   const [cmdIndex, setCmdIndex] = useState(0);
   const [cmdDismissed, setCmdDismissed] = useState(false);
@@ -496,7 +498,7 @@ export function Composer({
         : tr(compact ? "正在运行，发送将排队…" : "正在运行，Enter 排队发送…");
   else if (value.startsWith("!")) placeholder = tr(compact ? "输入要执行的 shell 命令…" : "输入要执行的 shell 命令（Enter 执行，Shift+Enter 换行，结果写入会话）");
   else if (isNew) placeholder = tr("输入消息或任务…");
-  else placeholder = tr(compact ? "继续追问…" : "继续追问；可粘贴图片、上传文件、@ 引用文件、# 引用会话、/ 命令、! 执行 shell");
+  else placeholder = tr("继续追问…");
 
   return (
     <div className="composer-wrap">
@@ -767,6 +769,7 @@ export function Composer({
             value={value}
             readOnly={disabled}
             placeholder={placeholder}
+            title={tr("可粘贴图片、上传文件、@ 引用文件、# 引用会话、/ 命令、! 执行 shell")}
             onPaste={(e) => {
               const items = Array.from(e.clipboardData?.items ?? []);
               const pasted = items
@@ -792,7 +795,9 @@ export function Composer({
             }}
             onFocus={() => {
               hasFocusedRef.current = true;
+              setFocused(true);
             }}
+            onBlur={() => setFocused(false)}
             onSelect={(e) => {
               if (pendingCaretRef.current !== null) return;
               updateMention(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
@@ -1013,6 +1018,9 @@ export function Composer({
             </button>
           )}
           {controls}
+          {focused && !compact && !running && !value.trim() && (
+            <span className="hint-keys">{tr("@ 文件 · # 会话 · / 命令 · ! shell")}</span>
+          )}
         </div>
         <span className="grow" />
         {draftEmpty ? (
@@ -1039,7 +1047,7 @@ export function Composer({
                 </span>
               )}
             </div>
-            {!running && !value.startsWith("!") && (
+            {focused && !running && !value.startsWith("!") && (
               <span className="hint-keys">{tr("Enter 发送 · Shift+Enter 换行")}</span>
             )}
           </>

@@ -212,7 +212,17 @@ export function ContextMeter({
       >
         <GaugeIcon size={14} />
         <span className="hint-btn-label">{tr("上下文")}</span>
-        {percent != null && <span className="hint-btn-value">{percent}%</span>}
+        {percent != null && (
+          <>
+            <span className="hint-btn-value">{percent}%</span>
+            <span className="ctx-mini-bar" aria-hidden="true">
+              <span
+                className={`ctx-mini-fill ${level}`}
+                style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+              />
+            </span>
+          </>
+        )}
       </button>
       {open && (
         <div className="hint-pop ctx-pop" role="dialog" aria-label={tr("上下文窗口")}>

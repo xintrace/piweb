@@ -10,6 +10,7 @@ import {
   groupMergedSessions,
   isSessionInProgress,
   sessionDateLabel,
+  sessionRelativeTime,
   sortMergedSessions,
 } from "../src/sessionView.ts";
 
@@ -129,6 +130,21 @@ test("merged session group: 按日期分组标题（今天/昨天/星期/日期�
   assert.equal(sessionDateLabel(at(2026, 12, 28), now, "en"), "Today");
   assert.equal(sessionDateLabel(at(2026, 12, 27), now, "en"), "Yesterday");
   assert.equal(sessionDateLabel(at(2026, 11, 1), now, "en"), "November 1");
+});
+
+test("merged session group: 会话行相对时间标签", () => {
+  const now = new Date(2026, 11, 28, 12, 0, 0).getTime();
+  const at = (y, m, d, h = 9, min = 0) => new Date(y, m - 1, d, h, min).getTime();
+  assert.equal(sessionRelativeTime(now - 30_000, now, "zh"), "刚刚");
+  assert.equal(sessionRelativeTime(at(2026, 12, 28, 11, 45), now, "zh"), "15 分钟前");
+  assert.equal(sessionRelativeTime(at(2026, 12, 28, 9, 0), now, "zh"), "3 小时前");
+  assert.equal(sessionRelativeTime(at(2026, 12, 27, 9, 0), now, "zh"), "昨天");
+  assert.equal(sessionRelativeTime(at(2026, 12, 25, 9, 0), now, "zh"), "3 天前");
+  assert.equal(sessionRelativeTime(at(2026, 11, 1, 9, 0), now, "zh"), "11/1");
+  assert.equal(sessionRelativeTime(at(2025, 6, 1, 9, 0), now, "zh"), "2025/6/1");
+  assert.equal(sessionRelativeTime(now - 30_000, now, "en"), "just now");
+  assert.equal(sessionRelativeTime(at(2026, 12, 28, 11, 45), now, "en"), "15m ago");
+  assert.equal(sessionRelativeTime(at(2026, 12, 27, 9, 0), now, "en"), "Yesterday");
 });
 
 test("merged session group: 进行中单组置顶，其余按日期降序分组", () => {

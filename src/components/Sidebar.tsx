@@ -1,7 +1,7 @@
 /* biome-ignore-all lint/a11y/useSemanticElements: 会话行与分组沿用 div 布局及既有样式（同下方 eslint-disable 约定） */
 /* biome-ignore-all lint/a11y/noStaticElementInteractions: 会话行右键/拖放沿用 div 布局（同下方 eslint-disable 约定） */
 /* eslint-disable jsx-a11y/prefer-tag-over-role, jsx-a11y/no-static-element-interactions -- 会话行/分组保留 div 以沿用既有布局样式 */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { SessionSummary } from "../types";
 import { searchSessions, type SessionSearchResult } from "../api";
 import {
@@ -39,7 +39,7 @@ import {
 import { useLang, useT } from "../i18n";
 import { SideLoading } from "./SideLoading";
 import { AccountFooter } from "./AccountFooter";
-import { groupMergedSessions, sortMergedSessions } from "../sessionView";
+import { groupMergedSessions, sessionRelativeTime, sortMergedSessions } from "../sessionView";
 import { isDraftId } from "../appHelpers";
 
 interface SidebarProps {
@@ -135,7 +135,7 @@ import {
 const COLLAPSE_KEY = STATION_KEYS.collapsedProjects;
 const ORDER_KEY = STATION_KEYS.projectOrder;
 const REMOVED_KEY = STATION_KEYS.removedProjects;
-const SESSION_PAGE_SIZE = 10;
+const SESSION_PAGE_SIZE = 20;
 
 function loadProjectOrder(): string[] {
   try {
@@ -229,6 +229,13 @@ export function Sidebar({
   /** 置顶项目：始终排在项目列表最前 */
   const [pinnedProjects, setPinnedProjects] = useState<string[]>(loadPinnedProjects);
   const [mergedLimit, setMergedLimit] = useState(SESSION_PAGE_SIZE);
+  // 合并视图的相对时间（"刚刚 / N 分钟前"）需要定时重渲染才会更新
+  const [, bumpMinute] = useReducer((x: number) => x + 1, 0);
+  useEffect(() => {
+    if (sessionView !== "merged") return;
+    const timer = window.setInterval(bumpMinute, 60_000);
+    return () => window.clearInterval(timer);
+  }, [sessionView]);
   const [dragCwd, setDragCwd] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ s: SessionSummary; x: number; y: number } | null>(null);
   const [projectMenu, setProjectMenu] = useState<{ cwd: string; x: number; y: number } | null>(null);
@@ -691,7 +698,16 @@ export function Sidebar({
     return () => window.removeEventListener("keydown", onKey);
   }, [pendingDelete, bulkProject, menu]);
 
+  // 会话行第二行元信息：仅合并（按日期）视图显示相对时间 + 项目短名；
+  // 按文件夹分组时项目已在分组标题里，不重复显示小字
+  function metaLabel(s: SessionSummary): string | null {
+    if (sessionView !== "merged") return null;
+    const time = sessionRelativeTime(s.mtime, Date.now(), lang);
+    return s.cwd ? `${time} · ${projectOf(s.cwd)}` : time;
+  }
+
   function renderSessionRow(s: SessionSummary, inArchived: boolean) {
+    const meta = metaLabel(s);
     const isActive = s.id === activeId;
     const inBulkProject = !inArchived && bulkProject === (s.cwd ?? s.file);
     const archiveBlocked = !inArchived && sessionInProgress(s);
@@ -716,7 +732,10 @@ export function Sidebar({
             <span className={`checkbox${checked ? " checked" : ""}`}>
               {checked && <CheckIcon size={12} />}
             </span>
-            <span className="session-name">{tr(s.name)}</span>
+            <span className="session-main">
+              <span className="session-name">{tr(s.name)}</span>
+              {meta && <span className="session-meta">{meta}</span>}
+            </span>
           </button>
         </div>
       );
@@ -757,9 +776,12 @@ export function Sidebar({
           type="button"
           className={`session ${state} ${isActive ? "active" : ""}`}
           onClick={() => onSelect(s)}
-          title={stateTitle}
+          title={`${tr(s.name)}${stateTitle ? `\n${stateTitle}` : ""}`}
         >
-          <span className="session-name">{tr(s.name)}</span>
+          <span className="session-main">
+            <span className="session-name">{tr(s.name)}</span>
+            {meta && <span className="session-meta">{meta}</span>}
+          </span>
           {usageText && (
             <span className="session-cost" title={usageTitle}>
               {usageText}
@@ -998,6 +1020,7 @@ export function Sidebar({
                     </span>
                   )}
                   <span className="repo-name">{tr(project)}</span>
+                  {list.length > 0 && <span className="repo-count">{list.length}</span>}
                 </button>
                 <button
                   type="button"

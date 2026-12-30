@@ -409,6 +409,7 @@ const ToolRow = memo(function ToolRow({ tool, autoCollapse = false }: { tool: To
         type="button"
         className="tool-head"
         aria-expanded={open}
+        title={tool.arg ? `${tool.name} ${tool.arg}` : tool.name}
         onClick={() => setOpen((v) => !v)}
       >
         <span className="arrow"><ChevronRightIcon size={12} /></span>
@@ -869,13 +870,13 @@ function RoundStats({ stats: s, showModel = true, showNetSpeed = false }: { stat
     <div className="round-stats" title={statTitle}>
       {showNetSpeed && <NetSpeedStat />}
       {s.cost > 0 && (
-        <span className="round-stat">${s.cost < 0.01 ? s.cost.toFixed(4) : s.cost.toFixed(3)}</span>
+        <span className="round-stat cost">${s.cost < 0.01 ? s.cost.toFixed(4) : s.cost.toFixed(3)}</span>
       )}
       {s.durationSec !== null && s.durationSec > 0 && (
-        <span className="round-stat">{fmtDuration(s.durationSec)}</span>
+        <span className="round-stat dur">{fmtDuration(s.durationSec)}</span>
       )}
       {s.toolCalls > 0 && (
-        <span className={`round-stat ${s.toolErrors > 0 ? "has-err" : ""}`}>
+        <span className={`round-stat tools ${s.toolErrors > 0 ? "has-err" : ""}`}>
           {s.toolErrors > 0 ? tr("{n} 次工具 · {e} 失败", { n: s.toolCalls, e: s.toolErrors }) : tr("{n} 次工具", { n: s.toolCalls })}
         </span>
       )}
@@ -1026,8 +1027,11 @@ const MessageRow = memo(function MessageRow({
   hideProcess = false,
 }: MessageRowProps & { msgIndex?: number }) {
   const tr = useT();
+  const lang = useLang();
   const [copied, setCopied] = useState(false);
   const entryId = m.entryId;
+  const msgTime =
+    m.kind === "user" || m.kind === "assistant" ? formatOutlineTime(m.timestamp, lang) : "";
   const actionable = m.kind === "user" || m.kind === "assistant";
   const copyText = actionable ? messageCopyText(m) : "";
   const handleCopy = useCallback(() => {
@@ -1077,6 +1081,7 @@ const MessageRow = memo(function MessageRow({
           {body}
           {actionable && (entryId || copyText) && (
             <div className="msg-actions">
+              {msgTime && <span className="msg-time">{msgTime}</span>}
               {copyText && (
                 <button
                   type="button"

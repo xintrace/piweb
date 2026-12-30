@@ -257,6 +257,8 @@ export const EN: Record<string, string> = {
   "继续追问…": "Follow up…",
   "输入消息或任务；可粘贴图片、上传文件、@ 引用文件、# 引用会话、/ 命令、! 执行 shell": "Type a message or task; paste images, upload files, @ reference files, # reference sessions, / commands, ! for shell",
   "继续追问；可粘贴图片、上传文件、@ 引用文件、# 引用会话、/ 命令、! 执行 shell": "Follow up; paste images, upload files, @ reference files, # reference sessions, / commands, ! for shell",
+  "可粘贴图片、上传文件、@ 引用文件、# 引用会话、/ 命令、! 执行 shell": "Paste images, upload files, @ reference files, # reference sessions, / commands, ! for shell",
+  "@ 文件 · # 会话 · / 命令 · ! shell": "@ files · # sessions · / commands · ! shell",
   "会话引用补全": "Reference a session",
   "点击展开/收起引用的会话历史": "Click to expand/collapse referenced session history",
   "{n} 条消息": "{n} messages",
