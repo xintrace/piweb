@@ -85,9 +85,13 @@ export const THEME_META: readonly ThemeMeta[] = [
 ];
 
 export const THEME_CHANGE_EVENT = "pi-station:theme-changed";
+/** 自定义字体变更事件：终端等非 CSS 渲染区域据此重新读取字体族 */
+export const FONT_CHANGE_EVENT = "pi-station:fonts-changed";
 export const FONT_SIZE_MIN = 12;
 export const FONT_SIZE_MAX = 20;
 export const FONT_SIZE_DEFAULT = 14;
+/** 自定义字体族的最大长度（CSS font-family 列表） */
+export const FONT_FAMILY_MAX_LENGTH = 200;
 /** 界面整体字号（除聊天正文与终端外的界面文字按此值相对 14px 等比缩放） */
 export const UI_FONT_SIZE_MIN = 12;
 export const UI_FONT_SIZE_MAX = 18;
@@ -99,6 +103,22 @@ export const TERMINAL_FONT_SIZE_DEFAULT = 12;
 export const CHAT_WIDTH_MIN = 720;
 export const CHAT_WIDTH_MAX = 1440;
 export const CHAT_WIDTH_DEFAULT = 1040;
+
+/**
+ * 规范化用户输入的自定义字体族（CSS font-family 列表）：
+ * 去除可能破坏样式声明的字符，合并空白与重复逗号；空字符串表示使用默认字体栈。
+ */
+export function sanitizeFontFamily(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const parts = value
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/[;{}<>\\/!]/g, " ")
+    .replace(/，/g, ",")
+    .split(",")
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  return parts.join(", ").slice(0, FONT_FAMILY_MAX_LENGTH).replace(/[,\s]+$/, "");
+}
 
 export function isThemePreference(value: unknown): value is ThemePreference {
   return typeof value === "string" && THEME_META.some((t) => t.id === value);
@@ -130,6 +150,9 @@ export interface StationPrefsPatch {
   codeWrap?: boolean;
   autoCollapse?: boolean;
   theme?: ThemePreference;
+  uiFontFamily?: string;
+  monoFontFamily?: string;
+  chatFontFamily?: string;
   uiFontSize?: number;
   fontSize?: number;
   terminalFontSize?: number;
@@ -158,6 +181,9 @@ export const STATION_KEYS = {
   parkedDraftPrefix: "pi-station:parked-draft:",
   newSessionDefaults: "pi-station:new-session-defaults",
   theme: "pi-station:theme",
+  uiFontFamily: "pi-station:ui-font-family",
+  monoFontFamily: "pi-station:mono-font-family",
+  chatFontFamily: "pi-station:chat-font-family",
   uiFontSize: "pi-station:ui-font-size",
   fontSize: "pi-station:font-size",
   terminalFontSize: "pi-station:terminal-font-size",
@@ -298,6 +324,18 @@ export function clampChatWidth(value: number): number {
 
 export function loadThemePref(): ThemePreference {
   return readThemePreference(readPref(STATION_KEYS.theme));
+}
+
+export function loadUiFontFamily(): string {
+  return sanitizeFontFamily(readPref(STATION_KEYS.uiFontFamily));
+}
+
+export function loadMonoFontFamily(): string {
+  return sanitizeFontFamily(readPref(STATION_KEYS.monoFontFamily));
+}
+
+export function loadChatFontFamily(): string {
+  return sanitizeFontFamily(readPref(STATION_KEYS.chatFontFamily));
 }
 
 export function loadFontSize(): number {

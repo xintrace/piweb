@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  FONT_CHANGE_EVENT,
   clampChatWidth,
   clampFontSize,
   clampSidebarWidth,
@@ -14,11 +15,15 @@ import {
   loadSavedDirs,
   loadSessionListView,
   loadTerminalFontSize,
+  loadChatFontFamily,
+  loadMonoFontFamily,
+  loadUiFontFamily,
   loadSidebarCollapsed,
   loadSidebarWidth,
   loadThemePref,
   loadUiFontSize,
   normalizeSavedDirs,
+  sanitizeFontFamily,
   STATION_KEYS,
   resolveTheme,
   themeMeta,
@@ -50,9 +55,20 @@ function applyResolvedTheme(pref: ThemePreference) {
   );
 }
 
+/** 把自定义字体族写入 CSS 变量；空字符串时移除覆盖，回退到 styles.css 中的默认字体栈 */
+function applyFontFamily(token: string, value: string) {
+  const root = document.documentElement;
+  if (value) root.style.setProperty(token, value);
+  else root.style.removeProperty(token);
+}
+
+function notifyFontsChanged() {
+  window.dispatchEvent(new CustomEvent(FONT_CHANGE_EVENT));
+}
+
 /**
  * piweb 界面偏好状态与持久化：
- * 侧栏宽度/收起、代码块换行、主题、字号/内容宽度、默认新会话目录、常用目录。
+ * 侧栏宽度/收起、代码块换行、主题、字体族/字号/内容宽度、默认新会话目录、常用目录。
  */
 export function useStationPrefs() {
   const [sbWidth, setSbWidthState] = useState<number>(loadSidebarWidth);
@@ -64,6 +80,9 @@ export function useStationPrefs() {
   const [savedDirs, setSavedDirs] = useState<string[]>(loadSavedDirs);
   const [defaultCwd, setDefaultCwd] = useState<string>(loadDefaultCwd);
   const [theme, setThemeState] = useState<ThemePreference>(loadThemePref);
+  const [uiFontFamily, setUiFontFamilyState] = useState<string>(loadUiFontFamily);
+  const [monoFontFamily, setMonoFontFamilyState] = useState<string>(loadMonoFontFamily);
+  const [chatFontFamily, setChatFontFamilyState] = useState<string>(loadChatFontFamily);
   const [uiFontSize, setUiFontSizeState] = useState<number>(loadUiFontSize);
   const [fontSize, setFontSizeState] = useState<number>(loadFontSize);
   const [terminalFontSize, setTerminalFontSizeState] = useState<number>(loadTerminalFontSize);
@@ -110,6 +129,22 @@ export function useStationPrefs() {
   }, [theme]);
 
   useEffect(() => {
+    writePref(STATION_KEYS.uiFontFamily, uiFontFamily || null);
+    applyFontFamily("--font-sans", uiFontFamily);
+    notifyFontsChanged();
+  }, [uiFontFamily]);
+
+  useEffect(() => {
+    writePref(STATION_KEYS.monoFontFamily, monoFontFamily || null);
+    applyFontFamily("--font-mono", monoFontFamily);
+    notifyFontsChanged();
+  }, [monoFontFamily]);
+
+  useEffect(() => {
+    writePref(STATION_KEYS.chatFontFamily, chatFontFamily || null);
+  }, [chatFontFamily]);
+
+  useEffect(() => {
     writePref(STATION_KEYS.uiFontSize, String(uiFontSize));
     document.documentElement.style.setProperty("--ui-scale", String(uiFontScale(uiFontSize)));
   }, [uiFontSize]);
@@ -152,6 +187,9 @@ export function useStationPrefs() {
       if (patch.codeWrap !== undefined) setCodeWrap(patch.codeWrap);
       if (patch.autoCollapse !== undefined) setAutoCollapse(patch.autoCollapse);
       if (patch.theme !== undefined) setThemeState(patch.theme);
+      if (patch.uiFontFamily !== undefined) setUiFontFamilyState(sanitizeFontFamily(patch.uiFontFamily));
+      if (patch.monoFontFamily !== undefined) setMonoFontFamilyState(sanitizeFontFamily(patch.monoFontFamily));
+      if (patch.chatFontFamily !== undefined) setChatFontFamilyState(sanitizeFontFamily(patch.chatFontFamily));
       if (patch.uiFontSize !== undefined) setUiFontSizeState(clampUiFontSize(patch.uiFontSize));
       if (patch.fontSize !== undefined) setFontSizeState(clampFontSize(patch.fontSize));
       if (patch.terminalFontSize !== undefined) setTerminalFontSizeState(clampTerminalFontSize(patch.terminalFontSize));
@@ -176,6 +214,9 @@ export function useStationPrefs() {
     defaultCwd,
     setDefaultCwd,
     theme,
+    uiFontFamily,
+    monoFontFamily,
+    chatFontFamily,
     uiFontSize,
     fontSize,
     terminalFontSize,

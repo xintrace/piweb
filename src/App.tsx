@@ -168,6 +168,9 @@ export function App() {
     setSavedDirs,
     defaultCwd,
     theme,
+    uiFontFamily,
+    monoFontFamily,
+    chatFontFamily,
     uiFontSize,
     fontSize,
     terminalFontSize,
@@ -3896,6 +3899,7 @@ export function App() {
           <ErrorBoundary compact resetKey={current.id}>
             <ChatThread
             messages={messages}
+            chatFontFamily={chatFontFamily}
             liveStreamKey={current.file}
             pendingOutgoing={visibleOutgoing}
             lastPersisted={lastPersisted}
@@ -4118,6 +4122,7 @@ export function App() {
 
         <SideTabSessions
           cwd={current?.cwd ?? null}
+          chatFontFamily={chatFontFamily}
           sessionFile={current && !isDraftId(current.id) && current.file.endsWith(".jsonl") ? current.file : null}
           tabs={sideTabs}
           activeId={activeSideTabId}
@@ -4194,6 +4199,9 @@ export function App() {
             codeWrap={codeWrap}
             autoCollapse={autoCollapse}
             theme={theme}
+            uiFontFamily={uiFontFamily}
+            monoFontFamily={monoFontFamily}
+            chatFontFamily={chatFontFamily}
             uiFontSize={uiFontSize}
             fontSize={fontSize}
             terminalFontSize={terminalFontSize}

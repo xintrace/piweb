@@ -18,6 +18,7 @@ import {
   AlertIcon,
   ArrowRightIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   CloseIcon,
   GlobeIcon,
@@ -54,6 +55,7 @@ import {
   clampTerminalFontSize,
   clampUiFontSize,
   readThemePreference,
+  sanitizeFontFamily,
   THEME_META,
   type StationPrefsPatch,
   type DoneSoundMode,
@@ -86,6 +88,9 @@ interface SettingsDialogProps {
   codeWrap: boolean;
   autoCollapse: boolean;
   theme: ThemePreference;
+  uiFontFamily: string;
+  monoFontFamily: string;
+  chatFontFamily: string;
   uiFontSize: number;
   fontSize: number;
   terminalFontSize: number;
@@ -540,6 +545,9 @@ export function SettingsDialog({
   codeWrap,
   autoCollapse,
   theme,
+  uiFontFamily,
+  monoFontFamily,
+  chatFontFamily,
   uiFontSize,
   fontSize,
   terminalFontSize,
@@ -1050,6 +1058,9 @@ export function SettingsDialog({
       codeWrap: false,
       autoCollapse: false,
       theme: "auto",
+      uiFontFamily: "",
+      monoFontFamily: "",
+      chatFontFamily: "",
       uiFontSize: UI_FONT_SIZE_DEFAULT,
       fontSize: FONT_SIZE_DEFAULT,
       terminalFontSize: TERMINAL_FONT_SIZE_DEFAULT,
@@ -1342,28 +1353,80 @@ export function SettingsDialog({
             </div>
           </div>
           <NumberSetting
-            label="界面字号"
-            hint="整体缩放侧栏、工具栏、设置等界面文字（12–18px）；聊天正文与终端由各自字号单独控制。"
+            className="set-font-row"
+            label="界面字体与字号"
+            hint="输入本机已安装的字体名称，多个字体用逗号分隔，留空使用默认字体；作用于侧栏、设置、消息正文等界面文字。字号整体缩放侧栏、工具栏、设置等界面文字（12–18px）。"
             min={UI_FONT_SIZE_MIN}
             max={UI_FONT_SIZE_MAX}
             step={1}
             value={uiFontSize}
             defaultValue={UI_FONT_SIZE_DEFAULT}
+            prefix={
+              <FontFamilyInput
+                label="界面字体"
+                placeholder="PingFang SC, Microsoft YaHei"
+                presets={UI_FONT_PRESETS}
+                value={uiFontFamily}
+                onCommit={(next) => {
+                  onApplyStation({ uiFontFamily: next });
+                  setStationMsg(null);
+                }}
+              />
+            }
             onCommit={(next) => {
               onApplyStation({ uiFontSize: clampUiFontSize(next) });
               setStationMsg(null);
             }}
           />
           <NumberSetting
-            label="正文字号"
-            hint="调整消息正文 Markdown 与聊天气泡字号（12–20px）。"
+            className="set-font-row"
+            label="正文字体与字号"
+            hint="输入本机已安装的字体名称，多个字体用逗号分隔，留空使用默认字体；作用于消息正文 Markdown 与聊天气泡。字号调整消息正文与聊天气泡字号（12–20px）。"
             min={FONT_SIZE_MIN}
             max={FONT_SIZE_MAX}
             step={1}
             value={fontSize}
             defaultValue={FONT_SIZE_DEFAULT}
+            prefix={
+              <FontFamilyInput
+                label="正文字体"
+                placeholder="PingFang SC, Noto Serif SC"
+                presets={CHAT_FONT_PRESETS}
+                value={chatFontFamily}
+                onCommit={(next) => {
+                  onApplyStation({ chatFontFamily: next });
+                  setStationMsg(null);
+                }}
+              />
+            }
             onCommit={(next) => {
               onApplyStation({ fontSize: clampFontSize(next) });
+              setStationMsg(null);
+            }}
+          />
+          <NumberSetting
+            className="set-font-row"
+            label="代码字体与终端字号"
+            hint="输入本机已安装的字体名称，多个字体用逗号分隔，留空使用默认字体；作用于代码块、工具输出与终端等等宽内容。字号调整终端文字大小（10–20px），修改后终端会自动重排。"
+            min={TERMINAL_FONT_SIZE_MIN}
+            max={TERMINAL_FONT_SIZE_MAX}
+            step={1}
+            value={terminalFontSize}
+            defaultValue={TERMINAL_FONT_SIZE_DEFAULT}
+            prefix={
+              <FontFamilyInput
+                label="代码字体"
+                placeholder="JetBrains Mono, Fira Code"
+                presets={MONO_FONT_PRESETS}
+                value={monoFontFamily}
+                onCommit={(next) => {
+                  onApplyStation({ monoFontFamily: next });
+                  setStationMsg(null);
+                }}
+              />
+            }
+            onCommit={(next) => {
+              onApplyStation({ terminalFontSize: clampTerminalFontSize(next) });
               setStationMsg(null);
             }}
           />
@@ -1377,19 +1440,6 @@ export function SettingsDialog({
             defaultValue={CHAT_WIDTH_DEFAULT}
             onCommit={(next) => {
               onApplyStation({ chatWidth: clampChatWidth(next) });
-              setStationMsg(null);
-            }}
-          />
-          <NumberSetting
-            label="终端字号"
-            hint="调整终端文字大小（10–20px），修改后终端会自动重排。"
-            min={TERMINAL_FONT_SIZE_MIN}
-            max={TERMINAL_FONT_SIZE_MAX}
-            step={1}
-            value={terminalFontSize}
-            defaultValue={TERMINAL_FONT_SIZE_DEFAULT}
-            onCommit={(next) => {
-              onApplyStation({ terminalFontSize: clampTerminalFontSize(next) });
               setStationMsg(null);
             }}
           />
@@ -1934,8 +1984,371 @@ interface NumberSettingProps {
   step: number;
   value: number;
   defaultValue: number;
+  /** 放在字号步进器前面的附加控件（如自定义字体输入框） */
+  prefix?: ReactNode;
+  /** 外层行附加类名（用于合并行的布局宽度） */
+  className?: string;
   /** 步进、键入或重置后提交，持久化并更新全局状态 */
   onCommit: (value: number) => void;
+}
+
+/** 设置面板里的常用字体预设（实际可用字体取决于本机安装） */
+const UI_FONT_PRESETS = [
+  "PingFang SC",
+  "Hiragino Sans GB",
+  "Heiti SC",
+  "Songti SC",
+  "Kaiti SC",
+  "Microsoft YaHei",
+  "Microsoft JhengHei",
+  "SimSun",
+  "SimHei",
+  "KaiTi",
+  "FangSong",
+  "Noto Sans SC",
+  "Noto Serif SC",
+  "Source Han Sans SC",
+  "Source Han Serif SC",
+  "LXGW WenKai",
+  "Sarasa Gothic SC",
+  "WenQuanYi Micro Hei",
+  "Inter",
+  "Helvetica Neue",
+  "Arial",
+  "Segoe UI",
+  "Roboto",
+  "Open Sans",
+  "Georgia",
+  "Times New Roman",
+];
+const CHAT_FONT_PRESETS = Array.from(
+  new Set([...UI_FONT_PRESETS, "Noto Serif SC", "Source Han Serif SC"]),
+);
+const MONO_FONT_PRESETS = [
+  "JetBrains Mono",
+  "Fira Code",
+  "Cascadia Code",
+  "SF Mono",
+  "Menlo",
+  "Monaco",
+  "Consolas",
+  "Source Code Pro",
+  "IBM Plex Mono",
+  "Roboto Mono",
+  "Ubuntu Mono",
+  "Hack",
+  "Inconsolata",
+  "DejaVu Sans Mono",
+  "Liberation Mono",
+  "Courier New",
+  "Noto Sans Mono CJK SC",
+  "Sarasa Mono SC",
+  "LXGW WenKai Mono",
+];
+
+interface LocalFontData {
+  family?: string;
+}
+
+let localFontFamilies: string[] | null = null;
+let localFontRequest: Promise<string[]> | null = null;
+
+/** 读取本机已安装字体（Chrome/Edge 的 Local Font Access API）；不支持或被拒绝时回退到常用预设 */
+function loadLocalFontFamilies(): Promise<string[]> {
+  if (localFontFamilies) return Promise.resolve(localFontFamilies);
+  if (localFontRequest) return localFontRequest;
+  const query = (window as unknown as { queryLocalFonts?: () => Promise<LocalFontData[]> }).queryLocalFonts;
+  if (typeof query !== "function") {
+    localFontFamilies = [];
+    return Promise.resolve([]);
+  }
+  localFontRequest = query()
+    .then((fonts) => {
+      const set = new Set<string>();
+      for (const font of fonts) {
+        const family = typeof font?.family === "string" ? font.family.trim() : "";
+        if (family) set.add(family);
+      }
+      localFontFamilies = [...set].sort((a, b) => a.localeCompare(b));
+      return localFontFamilies;
+    })
+    .catch(() => {
+      localFontFamilies = [];
+      return [];
+    });
+  return localFontRequest;
+}
+
+interface FontFamilyInputProps {
+  label: string;
+  placeholder: string;
+  presets: readonly string[];
+  value: string;
+  onCommit: (value: string) => void;
+}
+
+interface FontPickerPos {
+  left: number;
+  top?: number;
+  bottom?: number;
+  width: number;
+  maxHeight: number;
+}
+
+/** 自定义字体族选择器（内嵌在字号行前面）：可输入字体列表，也可从本机字体/常用字体下拉选择 */
+function FontFamilyInput({ label, placeholder, presets, value, onCommit }: FontFamilyInputProps) {
+  const tr = useT();
+  // 输入框保留原始文本，避免键入逗号等中间态时被规范化结果吞掉；对外始终提交规范化后的字体列表
+  const [text, setText] = useState(value);
+  const lastCommittedRef = useRef(value);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<FontPickerPos | null>(null);
+  // 输入框即搜索框：键入时取最后一段字体名作为过滤词
+  const [query, setQuery] = useState("");
+  const [localFonts, setLocalFonts] = useState<string[]>(() => localFontFamilies ?? []);
+  const [loadingLocal, setLoadingLocal] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (value === lastCommittedRef.current) return;
+    lastCommittedRef.current = value;
+    setText(value);
+  }, [value]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (wrapRef.current?.contains(target) || popRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    const onScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && popRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
+
+  function showPopup(resetQuery = true) {
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = Math.min(Math.max(rect.width, 220), 420);
+    const left = Math.min(Math.max(rect.left, 8), Math.max(8, window.innerWidth - width - 8));
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const placeBelow = below >= 220 || below >= above;
+    const space = placeBelow ? below : above;
+    setPos({
+      left,
+      width,
+      maxHeight: Math.max(140, Math.min(320, space)),
+      ...(placeBelow ? { top: rect.bottom + 4 } : { bottom: window.innerHeight - rect.top + 4 }),
+    });
+    if (resetQuery) setQuery("");
+    setOpen(true);
+    if (localFontFamilies) {
+      setLocalFonts(localFontFamilies);
+    } else if (!loadingLocal) {
+      setLoadingLocal(true);
+      void loadLocalFontFamilies().then((list) => {
+        setLocalFonts(list);
+        setLoadingLocal(false);
+      });
+    }
+  }
+
+  function pick(name: string) {
+    // 输入多个字体（逗号分隔）时替换最后一段，保留前面的字体
+    const parts = text.split(",");
+    let next: string;
+    if (parts.length > 1) {
+      parts[parts.length - 1] = ` ${name}`;
+      next = sanitizeFontFamily(parts.join(","));
+    } else {
+      next = name;
+    }
+    setText(next);
+    lastCommittedRef.current = next;
+    onCommit(next);
+    setQuery("");
+    setOpen(false);
+  }
+
+  function pickDefault() {
+    setText("");
+    lastCommittedRef.current = "";
+    onCommit("");
+    setQuery("");
+    setOpen(false);
+  }
+
+  const kw = query.trim().toLowerCase();
+  const localList = kw ? localFonts.filter((f) => f.toLowerCase().includes(kw)) : localFonts;
+  const presetSource = presets.filter((f) => !localFonts.includes(f));
+  const presetList = kw ? presetSource.filter((f) => f.toLowerCase().includes(kw)) : presetSource;
+  // CSS font-family 列表以第一段为首选字体，因此当前生效字体取第一段
+  const activeName = (text.split(",")[0] ?? "").trim();
+  const isDefault = text.trim() === "";
+  const popStyle: CSSProperties | undefined = pos
+    ? {
+        position: "fixed",
+        left: pos.left,
+        top: pos.top,
+        bottom: pos.bottom,
+        width: pos.width,
+        maxHeight: pos.maxHeight,
+        zIndex: 320,
+      }
+    : undefined;
+
+  return (
+    <div className="font-picker" ref={wrapRef}>
+      <input
+        className="font-picker-input"
+        value={text}
+        placeholder={placeholder}
+        aria-label={tr(label)}
+        spellCheck={false}
+        autoComplete="off"
+        onFocus={() => {
+          if (!open) showPopup();
+        }}
+        onChange={(e) => {
+          const raw = e.target.value;
+          setText(raw);
+          const lastPart = (raw.split(",").pop() ?? "").trim();
+          setQuery(lastPart);
+          if (!open) showPopup(false);
+          const next = sanitizeFontFamily(raw);
+          lastCommittedRef.current = next;
+          onCommit(next);
+        }}
+        onBlur={() => setText(sanitizeFontFamily(text))}
+      />
+      {text.trim() !== "" && (
+        <button
+          type="button"
+          className="font-picker-clear"
+          aria-label={tr("恢复默认字体")}
+          title={tr("恢复默认字体")}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setText("");
+            lastCommittedRef.current = "";
+            onCommit("");
+            setQuery("");
+            setOpen(false);
+          }}
+        >
+          <CloseIcon size={11} />
+        </button>
+      )}
+      <button
+        type="button"
+        className="font-picker-toggle"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={tr("选择字体")}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => (open ? setOpen(false) : showPopup())}
+      >
+        <ChevronDownIcon />
+      </button>
+      {open &&
+        pos &&
+        createPortal(
+          <div ref={popRef} className="set-select-pop font-picker-pop" role="listbox" aria-label={tr(label)} style={popStyle}>
+            {!kw && (
+              <button
+                type="button"
+                role="option"
+                aria-selected={isDefault}
+                className={`model-item ${isDefault ? "on" : ""}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pickDefault()}
+              >
+                <span className="model-name">{tr("默认字体")}</span>
+                {isDefault && (
+                  <span className="model-check">
+                    <CheckIcon size={12} />
+                  </span>
+                )}
+              </button>
+            )}
+            {loadingLocal && <div className="model-empty">{tr("正在读取本机字体…")}</div>}
+            {localList.length > 0 && (
+              <>
+                <div className="set-select-group">{tr("本机字体")}</div>
+                {localList.map((name) => (
+                  <button
+                    key={`local:${name}`}
+                    type="button"
+                    role="option"
+                    aria-selected={activeName === name}
+                    className={`model-item ${activeName === name ? "on" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pick(name)}
+                  >
+                    <span className="model-name">{name}</span>
+                    {activeName === name && (
+                      <span className="model-check">
+                        <CheckIcon size={12} />
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </>
+            )}
+            {presetList.length > 0 && (
+              <>
+                <div className="set-select-group">{tr("常用字体")}</div>
+                {presetList.map((name) => (
+                  <button
+                    key={`preset:${name}`}
+                    type="button"
+                    role="option"
+                    aria-selected={activeName === name}
+                    className={`model-item ${activeName === name ? "on" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pick(name)}
+                  >
+                    <span className="model-name">{name}</span>
+                    {activeName === name && (
+                      <span className="model-check">
+                        <CheckIcon size={12} />
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </>
+            )}
+            {!loadingLocal && localList.length === 0 && presetList.length === 0 && (
+              <div className="model-empty">{tr("没有匹配项")}</div>
+            )}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
 }
 
 /** 数字步进设置项：− [数字] px + 与重置，替代滑块 */
@@ -1947,6 +2360,8 @@ function NumberSetting({
   step,
   value,
   defaultValue,
+  prefix,
+  className,
   onCommit,
 }: NumberSettingProps) {
   const tr = useT();
@@ -1990,12 +2405,13 @@ function NumberSetting({
   }
 
   return (
-    <div className="set-field">
+    <div className={`set-field${className ? ` ${className}` : ""}`}>
       <div className="set-field-head">
         <span className="set-field-label">{tr(label)}</span>
         <HintDot text={tr(hint)} />
       </div>
       <div className="set-field-control set-stepper-control">
+        {prefix}
         <button
           type="button"
           className="set-step-btn"

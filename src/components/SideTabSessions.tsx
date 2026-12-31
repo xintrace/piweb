@@ -20,6 +20,8 @@ interface SideTabSessionsProps {
   focusSignal?: number;
   onTitle: (id: string, title: string) => void;
   onBusy: (id: string, busy: boolean) => void;
+  /** 自定义正文字体（CSS font-family 列表）；空则继承界面字体 */
+  chatFontFamily?: string;
 }
 
 /**
@@ -35,6 +37,7 @@ export function SideTabSessions({
   focusSignal = 0,
   onTitle,
   onBusy,
+  chatFontFamily = "",
 }: SideTabSessionsProps) {
   const tr = useT();
   if (tabs.length === 0) return null;
@@ -49,6 +52,7 @@ export function SideTabSessions({
           focusSignal={activeId === tab.id ? focusSignal : 0}
           onTitle={(title) => onTitle(tab.id, title)}
           onBusy={(busy) => onBusy(tab.id, busy)}
+          chatFontFamily={chatFontFamily}
         />
       ))}
     </div>

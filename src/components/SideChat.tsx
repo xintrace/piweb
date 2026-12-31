@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createSideChat, rpcAbort, rpcClose, rpcCommand, subscribeRpcEvents, type RpcRecord } from "../api";
 import { useT } from "../i18n";
 import { Markdown } from "../markdown";
@@ -31,6 +31,8 @@ interface SideChatProps {
   onTitle?: (title: string) => void;
   /** 运行状态变化（供标签栏显示 loading 点） */
   onBusy?: (busy: boolean) => void;
+  /** 自定义正文字体（CSS font-family 列表）；空则继承界面字体 */
+  chatFontFamily?: string;
 }
 
 let sideSeq = 0;
@@ -61,7 +63,7 @@ function initialAssistantParts(content: unknown): { text: string; thinking: stri
  * 服务端以当前会话为基准 fork 出临时会话（继承当前分支历史并附加 boundary），
  * 放在独立目录，不写入主会话、不进入会话列表；无历史时退回 --no-session 的空白会话。
  */
-export function SideChat({ cwd, sessionFile = null, active, focusSignal = 0, onTitle, onBusy }: SideChatProps) {
+export function SideChat({ cwd, sessionFile = null, active, focusSignal = 0, onTitle, onBusy, chatFontFamily = "" }: SideChatProps) {
   const tr = useT();
   const [messages, setMessages] = useState<SideMessage[]>([]);
   const [input, setInput] = useState("");
@@ -311,7 +313,11 @@ export function SideChat({ cwd, sessionFile = null, active, focusSignal = 0, onT
         </span>
       </div>
 
-      <div className="side-chat-list" ref={listRef}>
+      <div
+        className="side-chat-list"
+        ref={listRef}
+        style={chatFontFamily ? ({ "--font-sans": chatFontFamily } as CSSProperties) : undefined}
+      >
         <div className="side-chat-stream">
         {!cwd && <div className="empty">{tr("未选择会话")}</div>}
         {cwd && empty && (

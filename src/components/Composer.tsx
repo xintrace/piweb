@@ -1115,7 +1115,7 @@ export function Composer({
           disabled={!canEnhance}
           onClick={() => void handleEnhance()}
         >
-          {enhancing ? <span className="enhance-spinner" aria-hidden="true" /> : <WandSparklesIcon size={16} />}
+          <WandSparklesIcon size={16} className={enhancing ? "enhance-wand" : undefined} />
         </button>
         <button
           type="button"

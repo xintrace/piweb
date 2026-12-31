@@ -4,7 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { isCoarsePointer } from "../appHelpers";
 import { useT } from "../i18n";
-import { THEME_CHANGE_EVENT, TERMINAL_FONT_SIZE_DEFAULT } from "../stationPrefs";
+import { FONT_CHANGE_EVENT, THEME_CHANGE_EVENT, TERMINAL_FONT_SIZE_DEFAULT } from "../stationPrefs";
 import { SelectionQuoteButton, placeSelectionQuote, type SelectionQuotePopup } from "./SelectionQuote";
 
 interface TerminalPaneProps {
@@ -554,6 +554,24 @@ export function TerminalPane({ cwd, active, onQuote, fontSize = TERMINAL_FONT_SI
     };
     window.addEventListener(THEME_CHANGE_EVENT, sync);
     return () => window.removeEventListener(THEME_CHANGE_EVENT, sync);
+  }, []);
+
+  // 自定义字体变化后同步 xterm 字体族并重新适配列数/行数
+  useEffect(() => {
+    const sync = () => {
+      const term = termRef.current;
+      if (!term) return;
+      const next = terminalFontFamily();
+      if (term.options.fontFamily === next) return;
+      term.options.fontFamily = next;
+      try {
+        fitRef.current?.fit();
+      } catch (e) {
+        void e;
+      }
+    };
+    window.addEventListener(FONT_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(FONT_CHANGE_EVENT, sync);
   }, []);
 
   // 调整终端字号后同步 xterm 并重新适配列数/行数

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import {
   CHAT_WIDTH_DEFAULT,
+  FONT_FAMILY_MAX_LENGTH,
   FONT_SIZE_DEFAULT,
   STATION_KEYS,
   TERMINAL_FONT_SIZE_DEFAULT,
@@ -17,6 +18,7 @@ import {
   clampTerminalFontSize,
   clampUiFontSize,
   readThemePreference,
+  sanitizeFontFamily,
   resolveTheme,
   themeScheme,
   uiFontScale,
@@ -48,7 +50,7 @@ test("theme prefs: resolveTheme 与偏好解析/滑块裁剪", () => {
   assert.equal(clampChatWidth(NaN), CHAT_WIDTH_DEFAULT);
 });
 
-function runIndexInitScript(storedValue, prefersDark, uiFontSize = null) {
+function runIndexInitScript(storedValue, prefersDark, uiFontSize = null, fonts = {}) {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const match = html.match(/<script>(\(function\(\)\{var p="auto"[\s\S]*?)<\/script>/);
   assert.ok(match, "index.html 应包含首屏主题初始化内联脚本");
@@ -66,7 +68,11 @@ function runIndexInitScript(storedValue, prefersDark, uiFontSize = null) {
           ? storedValue
           : k === STATION_KEYS.uiFontSize
             ? uiFontSize
-            : null,
+            : k === STATION_KEYS.uiFontFamily
+              ? (fonts.ui ?? null)
+              : k === STATION_KEYS.monoFontFamily
+                ? (fonts.mono ?? null)
+                : null,
     },
   };
   vm.runInNewContext(match[1], sandbox);
@@ -124,6 +130,33 @@ test("font prefs: index.html 首屏脚本按 localStorage 初始化 --ui-scale",
   assert.equal(runIndexInitScript("dark", false, "99").style.props["--ui-scale"], String(18 / 14));
   assert.equal(runIndexInitScript("dark", false, "not-a-number").style.props["--ui-scale"], "1");
   assert.equal(runIndexInitScript("dark", false, "16.4").style.props["--ui-scale"], String(16 / 14));
+});
+
+test("font prefs: sanitizeFontFamily 规范化自定义字体列表", () => {
+  assert.equal(sanitizeFontFamily(""), "");
+  assert.equal(sanitizeFontFamily(null), "");
+  assert.equal(sanitizeFontFamily("  JetBrains Mono , Fira Code "), "JetBrains Mono, Fira Code");
+  assert.equal(sanitizeFontFamily("PingFang SC，Microsoft YaHei"), "PingFang SC, Microsoft YaHei");
+  assert.equal(sanitizeFontFamily("A;;B{ }<x>"), "A B x");
+  assert.equal(sanitizeFontFamily("A,,B,"), "A, B");
+  assert.ok(sanitizeFontFamily("x".repeat(500)).length <= FONT_FAMILY_MAX_LENGTH);
+});
+
+test("font prefs: index.html 首屏脚本初始化 --font-sans / --font-mono", () => {
+  const props = runIndexInitScript("dark", false, null, {
+    ui: "PingFang SC, Microsoft YaHei",
+    mono: "JetBrains Mono",
+  }).style.props;
+  assert.equal(props["--font-sans"], "PingFang SC, Microsoft YaHei");
+  assert.equal(props["--font-mono"], "JetBrains Mono");
+
+  const empty = runIndexInitScript("dark", false, null, {}).style.props;
+  assert.equal(empty["--font-sans"], undefined);
+  assert.equal(empty["--font-mono"], undefined);
+
+  const cleaned = runIndexInitScript("dark", false, null, { ui: "A; B{}<>/! C", mono: "  " }).style.props;
+  assert.equal(cleaned["--font-sans"], "A B C");
+  assert.equal(cleaned["--font-mono"], undefined);
 });
 
 test("font prefs: styles.css 的固定字号声明全部通过 --ui-scale 缩放", () => {

@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { Message, ToolPart } from "../types";
 import { useStreamTurn } from "../streamStore";
 import { copyToClipboard } from "../clipboard";
@@ -1277,6 +1277,8 @@ interface ChatThreadProps {
   jumpTarget?: { entryId: string; tick: number } | null;
   /** 是否自动折叠思考过程与 bash 工具卡 */
   autoCollapse?: boolean;
+  /** 自定义正文字体（CSS font-family 列表）；空则继承界面字体 */
+  chatFontFamily?: string;
   /** 消息流末尾的额外内容（如扩展 UI 请求卡片），随聊天整体滚动 */
   footer?: ReactNode;
   /** footer 的身份标识：变化时若此前贴底则滚到底部以露出新请求 */
@@ -1339,6 +1341,7 @@ const EMPTY_OUTGOING: PendingUserItem[] = [];
 
 export function ChatThread({
   messages,
+  chatFontFamily = "",
   liveStreamKey = null,
   pendingOutgoing = EMPTY_OUTGOING,
   lastPersisted,
@@ -2005,7 +2008,11 @@ export function ChatThread({
           clearSelectionQuote();
         }}
       >
-        <div className="stream" ref={streamRef}>
+        <div
+          className="stream"
+          ref={streamRef}
+          style={chatFontFamily ? ({ "--font-sans": chatFontFamily } as CSSProperties) : undefined}
+        >
           {windowStart > 0 && (
             <div className="load-earlier-wrap">
               <button type="button" className="load-earlier-btn" onClick={loadEarlierMessages}>
