@@ -36,6 +36,11 @@ import {
   enhanceMaxTokens,
   normalizePromptEnhanceInput,
 } from "./server/prompt-enhance.mjs";
+import {
+  TITLE_SYSTEM_PROMPT,
+  cleanGeneratedTitle,
+  resolveSessionNamingConfig,
+} from "./server/session-title.mjs";
 import { getNetSpeed } from "./server/net-speed.mjs";
 import {
   json,
@@ -293,23 +298,6 @@ async function restoreSessionMtime(file, prevStat) {
 
 // ===== 会话标题重新生成 =====
 
-const TITLE_SYSTEM_PROMPT =
-  "Generate a concise title for a coding-agent chat session. Return only the title, with no quotes or punctuation wrapper. Use the same language as the conversation.";
-
-/** 清理模型返回的标题：取首行、去前缀/引号、限制长度，与 pi 的 session-naming 保持一致 */
-function cleanGeneratedTitle(value) {
-  const title = String(value ?? "")
-    .split("\n", 1)[0]
-    .replace(/^\s*(title|session title|标题|会话标题)\s*[:：]\s*/i, "")
-    .replace(/^\s*["'`“”‘’《》【】]+|[\s"'`“”‘’《》【】]+$/g, "")
-    .replace(/[\u0000-\u001f\u007f]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 60)
-    .trim();
-  return title || null;
-}
-
 /** 从会话条目提取用于生成标题的对话摘要：首条用户消息 + 最近若干条消息 */
 function collectTitleTranscript(entries) {
   const parts = [];
@@ -359,12 +347,7 @@ async function readSessionNamingConfig() {
   try {
     if (process.env.PI_WEB_SESSION_NAMING) envCfg = JSON.parse(process.env.PI_WEB_SESSION_NAMING);
   } catch {}
-  const cfg = { ...(isPlainObject(fileCfg) ? fileCfg : {}), ...(isPlainObject(envCfg) ? envCfg : {}) };
-  return {
-    model: typeof cfg.model === "string" && /^[^/\s]+\/\S+$/.test(cfg.model) ? cfg.model : null,
-    maxTokens: Number.isInteger(cfg.maxTokens) && cfg.maxTokens > 0 ? Math.min(cfg.maxTokens, 256) : 24,
-    timeoutMs: Number.isInteger(cfg.timeoutMs) && cfg.timeoutMs > 0 ? Math.min(cfg.timeoutMs, 60_000) : 10_000,
-  };
+  return resolveSessionNamingConfig(fileCfg, envCfg);
 }
 
 /** 选择生成标题使用的模型：session-naming 配置 -> 会话当前模型 -> pi 默认模型 -> 第一个可用模型 */
@@ -986,6 +969,7 @@ const server = createServer(async (req, res) => {
         systemPrompt: TITLE_SYSTEM_PROMPT,
         prompt: `Create a concise title (2-6 words, same language as the conversation) for this conversation:\n\n${transcript}`,
         maxTokens: namingConfig.maxTokens,
+        thinkingLevel: namingConfig.thinkingLevel,
         timeoutMs: namingConfig.timeoutMs,
       });
       const name = cleanGeneratedTitle(raw);
