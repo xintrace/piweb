@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RemoteDeviceItem, RemoteOrgMember, RemoteSnapshot, SessionDetail, SessionSummary, WatchInfoPayload, WatchLinkItem } from "./types";
+import type { InputHistoryEntry } from "./inputGhost";
 import { translateServerError } from "./i18n";
 import { applySessionDelta, type SessionDelta } from "./sessionListDelta";
 import { bytesToBase64 } from "./appHelpers";
@@ -537,6 +538,14 @@ export async function setSessionLabel(file: string, targetId: string, label: str
   });
   const body = (await r.json().catch(() => ({}))) as { error?: string };
   if (!r.ok) throw new Error(translateServerError(body.error ?? "") || `set label ${r.status}`);
+}
+
+/** 输入框历史输入补全：拉取所有会话里用户历史发过的 prompt（按最近使用排序） */
+export async function fetchInputHistory(): Promise<InputHistoryEntry[]> {
+  const res = await fetch("/api/input-history", { cache: "no-store" });
+  if (!res.ok) throw new Error(`input-history ${res.status}`);
+  const body = (await res.json()) as { entries?: unknown };
+  return Array.isArray(body.entries) ? (body.entries as InputHistoryEntry[]) : [];
 }
 
 /** 调用 AI 增强输入框里的提示词草稿，返回改写后的提示词 */

@@ -26,6 +26,7 @@ import { createModelsConfigService } from "./server/models-config.mjs";
 import { createSseChannel, createDeltaCoalescer, diffSessionList } from "./server/sse-stream.mjs";
 import { createRadiusRemote } from "./server/radius-remote.mjs";
 import { createWatchShare } from "./server/watch-share.mjs";
+import { createInputHistoryService } from "./server/input-history.mjs";
 import { createVoiceService, VoiceError, VOICE_MAX_BYTES } from "./server/voice.mjs";
 import {
   ENHANCE_SYSTEM_PROMPT,
@@ -423,6 +424,7 @@ const modelsConfigService = createModelsConfigService({
   agentDir: AGENT_DIR,
   piBin: PI_BIN,
 });
+const inputHistoryService = createInputHistoryService({ sessionsRoot: SESSIONS_ROOT });
 const skillInstaller = createSkillInstaller({ agentDir: AGENT_DIR });
 process.on("exit", () => skillInstaller.cleanupAllSync());
 let disabledModelKeys = new Set();
@@ -1108,6 +1110,16 @@ const server = createServer(async (req, res) => {
 
   if (path === "/api/sessions" && req.method === "GET") {
     return json(res, 200, await listSessions());
+  }
+
+  // 输入框灰字续写：从所有会话提取用户历史输入（服务端按文件增量缓存），检测到 pi-memory 时合并记忆条目
+  if (path === "/api/input-history" && req.method === "GET") {
+    try {
+      const entries = await inputHistoryService.list();
+      return json(res, 200, { entries, memory: inputHistoryService.memoryAvailable() });
+    } catch (e) {
+      return json(res, 500, { error: String(e?.message ?? e) });
+    }
   }
 
   // 会话全文搜索：按行解析 JSONL 并缓存文本索引（按 mtime/size 失效），仅返回命中片段

@@ -1366,6 +1366,7 @@ export function SettingsDialog({
                 label="界面字体"
                 placeholder="PingFang SC, Microsoft YaHei"
                 presets={UI_FONT_PRESETS}
+                fallback="sans"
                 value={uiFontFamily}
                 onCommit={(next) => {
                   onApplyStation({ uiFontFamily: next });
@@ -1392,6 +1393,7 @@ export function SettingsDialog({
                 label="正文字体"
                 placeholder="PingFang SC, Noto Serif SC"
                 presets={CHAT_FONT_PRESETS}
+                fallback="sans"
                 value={chatFontFamily}
                 onCommit={(next) => {
                   onApplyStation({ chatFontFamily: next });
@@ -1418,6 +1420,7 @@ export function SettingsDialog({
                 label="代码字体"
                 placeholder="JetBrains Mono, Fira Code"
                 presets={MONO_FONT_PRESETS}
+                fallback="mono"
                 value={monoFontFamily}
                 onCommit={(next) => {
                   onApplyStation({ monoFontFamily: next });
@@ -2083,8 +2086,16 @@ interface FontFamilyInputProps {
   label: string;
   placeholder: string;
   presets: readonly string[];
+  /** 列表预览时字体缺失的回退令牌类型 */
+  fallback?: "sans" | "mono";
   value: string;
   onCommit: (value: string) => void;
+}
+
+/** 生成用于字体列表预览的 font-family 值：以该字体名渲染，并带对应类型的回退令牌 */
+function fontPreviewFamily(name: string, fallback: "sans" | "mono"): string {
+  const escaped = name.replace(/["\\]/g, "\\$&");
+  return `"${escaped}", var(--font-${fallback})`;
 }
 
 interface FontPickerPos {
@@ -2096,7 +2107,7 @@ interface FontPickerPos {
 }
 
 /** 自定义字体族选择器（内嵌在字号行前面）：可输入字体列表，也可从本机字体/常用字体下拉选择 */
-function FontFamilyInput({ label, placeholder, presets, value, onCommit }: FontFamilyInputProps) {
+function FontFamilyInput({ label, placeholder, presets, fallback = "sans", value, onCommit }: FontFamilyInputProps) {
   const tr = useT();
   // 输入框保留原始文本，避免键入逗号等中间态时被规范化结果吞掉；对外始终提交规范化后的字体列表
   const [text, setText] = useState(value);
@@ -2308,7 +2319,9 @@ function FontFamilyInput({ label, placeholder, presets, value, onCommit }: FontF
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => pick(name)}
                   >
-                    <span className="model-name">{name}</span>
+                    <span className="model-name" style={{ fontFamily: fontPreviewFamily(name, fallback) }}>
+                      {name}
+                    </span>
                     {activeName === name && (
                       <span className="model-check">
                         <CheckIcon size={12} />
@@ -2331,7 +2344,9 @@ function FontFamilyInput({ label, placeholder, presets, value, onCommit }: FontF
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => pick(name)}
                   >
-                    <span className="model-name">{name}</span>
+                    <span className="model-name" style={{ fontFamily: fontPreviewFamily(name, fallback) }}>
+                      {name}
+                    </span>
                     {activeName === name && (
                       <span className="model-check">
                         <CheckIcon size={12} />

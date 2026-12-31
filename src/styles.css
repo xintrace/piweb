@@ -802,7 +802,7 @@ html.piweb-macos-shell .sb-history {
 .composer-wrap { padding: 0 32px 14px; }
 .composer {
   max-width: var(--chat-max-width, 1040px); margin: 0 auto;
-  display: flex; align-items: center; gap: 6px;
+  display: flex; align-items: flex-end; gap: 6px;
   border: 1px solid var(--line); border-radius: 10px;
   background: var(--panel);
   padding: 5px 5px 5px 12px;
@@ -2561,9 +2561,14 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   display: block;
   white-space: pre-wrap; overflow-wrap: break-word;
 }
-.composer-input-wrap.has-ref-tokens textarea { color: transparent; caret-color: var(--text); }
-.composer-input-wrap.has-ref-tokens textarea::placeholder { color: transparent; }
-.composer-input-wrap.has-ref-tokens textarea::selection { background: color-mix(in srgb, var(--accent-solid) 28%, transparent); }
+.composer-input-wrap.has-ref-tokens textarea,
+.composer-input-wrap.has-ghost textarea { color: transparent; caret-color: var(--text); }
+.composer-input-wrap.has-ref-tokens textarea::placeholder,
+.composer-input-wrap.has-ghost textarea::placeholder { color: transparent; }
+.composer-input-wrap.has-ref-tokens textarea::selection,
+.composer-input-wrap.has-ghost textarea::selection { background: color-mix(in srgb, var(--accent-solid) 28%, transparent); }
+/* 历史输入灰字续写：只显示在已有输入之后的浅色提示，不参与 textarea 文本 */
+.composer-ghost { color: var(--muted); opacity: .62; }
 .composer-input-backdrop {
   position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
   font: calc(14px * var(--ui-scale))/1.55 var(--font-sans); color: var(--text);

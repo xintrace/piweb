@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { enhancePrompt, fsProjectFiles, rpcCommands, type CommandInfo } from "../api";
+import { enhancePrompt, fetchInputHistory, fsProjectFiles, rpcCommands, type CommandInfo } from "../api";
 import {
   ArrowDownIcon,
   ArrowRightIcon,
@@ -22,6 +22,7 @@ import { isCoarsePointer, type QueueEntry } from "../appHelpers";
 import { sessionRefToken } from "../sessionRefs";
 import { splitRefTokens } from "../refTokens";
 import { isImeComposingKey } from "../imeKey";
+import { computeGhostSuffix, isGhostHistoryText, type InputHistoryEntry } from "../inputGhost";
 
 export interface AttachedImage {
   id: string;
@@ -242,10 +243,33 @@ export function Composer({
   const [hashMention, setHashMention] = useState<Mention | null>(null);
   const [hashIndex, setHashIndex] = useState(0);
   const [hashDismissed, setHashDismissed] = useState(false);
+  /** 历史输入灰字续写：全量候选、光标是否在末尾、输入法组合中、用户是否已 Esc 忽略 */
+  const [ghostEntries, setGhostEntries] = useState<InputHistoryEntry[]>([]);
+  const [caretAtEnd, setCaretAtEnd] = useState(true);
+  const [composing, setComposing] = useState(false);
+  const [ghostDismissed, setGhostDismissed] = useState(false);
   const pendingCaretRef = useRef<number | null>(null);
   /** 输入法组合结束时刻：部分浏览器先触发 compositionend 再派发 Enter keydown */
   const compositionEndedAtRef = useRef(0);
   const sourceKey = commandsSource ? `${commandsSource.cwd}\n${commandsSource.sessionFile}` : "";
+
+  // 历史输入候选：挂载时拉一次，服务端已按文件 mtime/size 做增量缓存
+  useEffect(() => {
+    let alive = true;
+    fetchInputHistory()
+      .then((list) => {
+        if (alive) setGhostEntries(list);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 输入内容变化后重新允许灰字提示（Esc 只忽略当前内容）
+  useEffect(() => {
+    setGhostDismissed(false);
+  }, [value]);
 
   // 底部提示行按实际宽度分档：避免在窄窗口/侧栏展开时折成第二行被裁切
   useEffect(() => {
@@ -536,6 +560,52 @@ export function Composer({
   const inputSegments = useMemo(() => splitRefTokens(value), [value]);
   const hasRefTokens = inputSegments.some((seg) => seg.kind);
 
+  /** 同步光标是否位于输入末尾（灰字续写只在末尾追加显示） */
+  function syncCaret(el: HTMLTextAreaElement | null) {
+    if (!el) return;
+    setCaretAtEnd(el.selectionStart === el.selectionEnd && el.selectionEnd === el.value.length);
+  }
+
+  const ghostActive =
+    !disabled &&
+    !composing &&
+    !voice.listening &&
+    !voice.transcribing &&
+    !isBash &&
+    slashQuery === null &&
+    !menuOpen &&
+    !fileMenuOpen &&
+    !hashMenuOpen &&
+    !ghostDismissed &&
+    caretAtEnd &&
+    value.length > 0;
+  const ghost = useMemo(
+    () => (ghostActive ? computeGhostSuffix(value, ghostEntries, { cwd }) : null),
+    [ghostActive, value, ghostEntries, cwd],
+  );
+
+  function acceptGhost(suffix: string) {
+    if (!suffix) return;
+    const next = valueRef.current + suffix;
+    if (histIndex !== null) {
+      setHistIndex(null);
+      historyNavValueRef.current = null;
+    }
+    onChange(next);
+    setGhostDismissed(false);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      try {
+        el.setSelectionRange(next.length, next.length);
+      } catch {
+        // 忽略不支持 setSelectionRange 的环境
+      }
+      setCaretAtEnd(true);
+    });
+  }
+
   function applySuggestion(name: string) {
     onChange(`/${name} `);
     setCmdDismissed(false);
@@ -559,6 +629,7 @@ export function Composer({
       } catch {
         // 忽略不支持 setSelectionRange 的环境
       }
+      setCaretAtEnd(true);
     });
   }
 
@@ -624,6 +695,10 @@ export function Composer({
       inputRef.current?.focus();
     }
     await onSend(text);
+    // 本地记下本次发送，下次输入同一开头时立即可提示（无需等页面刷新）
+    if (isGhostHistoryText(text)) {
+      setGhostEntries((prev) => [{ text, cwd: cwd ?? null, ts: Date.now() }, ...prev.filter((e) => e.text !== text)]);
+    }
   }
 
   let placeholder: string;
@@ -890,8 +965,8 @@ export function Composer({
               ))}
             </div>
           )}
-          <div className={`composer-input-wrap ${hasRefTokens ? "has-ref-tokens" : ""}`}>
-            {hasRefTokens && (
+          <div className={`composer-input-wrap ${hasRefTokens ? "has-ref-tokens" : ""}${ghost ? " has-ghost" : ""}`}>
+            {(hasRefTokens || ghost) && (
               <div ref={inputHighlightRef} className="composer-input-backdrop" aria-hidden="true">
                 {inputSegments.map((seg, i) =>
                   seg.kind ? (
@@ -900,6 +975,7 @@ export function Composer({
                     <span key={i}>{seg.text}</span>
                   ),
                 )}
+                {ghost && <span className="composer-ghost">{ghost}</span>}
               </div>
             )}
           <textarea
@@ -927,6 +1003,7 @@ export function Composer({
                 historyNavValueRef.current = null;
               }
               onChange(next);
+              syncCaret(e.target);
               if (cmdDismissed) setCmdDismissed(false);
               if (fileDismissed) setFileDismissed(false);
               if (hashDismissed) setHashDismissed(false);
@@ -939,13 +1016,19 @@ export function Composer({
             onBlur={() => setFocused(false)}
             onSelect={(e) => {
               if (pendingCaretRef.current !== null) return;
+              syncCaret(e.currentTarget);
               updateMention(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
             }}
             onClick={(e) => {
+              syncCaret(e.currentTarget);
               updateMention(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
             }}
+            onKeyUp={(e) => syncCaret(e.currentTarget)}
+            onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => {
               compositionEndedAtRef.current = Date.now();
+              setComposing(false);
+              syncCaret(inputRef.current);
             }}
             onKeyDown={(e) => {
               // 输入法组合期间的 Enter 用于上屏候选词，不触发发送或菜单选择
@@ -1030,6 +1113,23 @@ export function Composer({
                   e.preventDefault();
                   setHashDismissed(true);
                   setHashMention(null);
+                  return;
+                }
+              }
+              // 历史输入灰字续写：Tab / → 接受，Esc 只忽略当前提示（不中断运行中的任务）
+              if (ghost) {
+                const ghostEl = e.currentTarget;
+                const atEnd =
+                  ghostEl.selectionStart === ghostEl.selectionEnd && ghostEl.selectionEnd === ghostEl.value.length;
+                const plainKey = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+                if (plainKey && atEnd && (e.key === "Tab" || e.key === "ArrowRight")) {
+                  e.preventDefault();
+                  acceptGhost(ghost);
+                  return;
+                }
+                if (plainKey && atEnd && e.key === "Escape") {
+                  e.preventDefault();
+                  setGhostDismissed(true);
                   return;
                 }
               }
