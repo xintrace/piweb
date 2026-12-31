@@ -346,7 +346,7 @@ button:focus-visible, textarea:focus-visible {
 .sb-resizer:hover::after, .sb-resizer:active::after { background: #c4c8d0; width: 2px; left: 2px; }
 
 /* ===== 侧栏：只有仓库名和会话标题 ===== */
-.sidebar { display: flex; flex-direction: column; min-height: 0; padding: 12px 8px; flex: none; overflow: hidden; border-right: 1px solid var(--line); --sb-session-indent: 18px; }
+.sidebar { display: flex; flex-direction: column; min-height: 0; padding: 0 8px 12px; flex: none; overflow: hidden; border-right: 1px solid var(--line); --sb-session-indent: 18px; }
 .new-btn {
   display: flex; align-items: center; gap: 6px;
   margin: 0 4px 14px; padding: 6px 8px;
@@ -435,6 +435,7 @@ button:focus-visible, textarea:focus-visible {
 
 /* ===== macOS 桌面壳：隐藏系统标题栏后，为左上角红黄绿按钮让位 ===== */
 html.piweb-macos-shell .sidebar { padding-top: 38px; }
+html.piweb-macos-shell .sb-top-row { border-bottom: 0; }
 html.piweb-macos-shell .head.sb-closed { padding-left: 110px; }
 html.piweb-macos-shell .head-expand-btn { left: 78px; }
 /* 侧栏顶部空白条内放会话浏览历史按钮（后退/前进），仅在桌面壳显示 */
@@ -800,7 +801,7 @@ html.piweb-macos-shell .sb-history {
 .composer-wrap { padding: 0 32px 14px; }
 .composer {
   max-width: var(--chat-max-width, 1040px); margin: 0 auto;
-  display: flex; align-items: flex-end; gap: 6px;
+  display: flex; align-items: center; gap: 6px;
   border: 1px solid var(--line); border-radius: 10px;
   background: var(--panel);
   padding: 5px 5px 5px 12px;
@@ -2195,14 +2196,18 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 }
 .sb-date-label > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 /* ===== 左侧栏：搜索、项目折叠、归档、底部归档区 ===== */
-.sb-top-row { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin-bottom: 8px; }
-.sb-top-row .new-btn { margin-bottom: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 顶部行与主区 36px 标题栏同高，中心落在 18px；底部边线与标题栏分隔线接续 */
+.sb-top-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; height: 36px; margin-bottom: 6px; border-bottom: 1px solid var(--line-soft); }
+.sb-top-row .new-btn { height: 28px; padding: 0 8px; line-height: 1; margin-bottom: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-top-row .new-btn .plus { flex: none; }
 .sb-top-row .icon-btn { flex: none; }
-.search-toggle, .sb-view-toggle, .sb-collapse-btn { width: 24px; height: 24px; color: var(--muted); flex: none; }
+/* 首个分组紧贴顶部行，减少上方空白 */
+.list > .project-group:first-child .sb-date-label,
+.list > .project-group:first-child .repo { padding-top: 10px; }
+.search-toggle, .sb-view-toggle, .sb-collapse-btn { width: 28px; height: 28px; color: var(--muted); flex: none; }
 .sb-view-toggle:hover { background: var(--bg-hover); color: var(--text); }
-/* 按日期分组视图激活态：参考 Codex 的圆底高亮按钮 */
-.sb-view-toggle[aria-pressed="true"] { background: var(--blue-soft); color: var(--blue); border-radius: 999px; }
+/* 按日期分组视图激活态：浅底高亮按钮，圆角与其它图标按钮统一 */
+.sb-view-toggle[aria-pressed="true"] { background: var(--blue-soft); color: var(--blue); border-radius: 6px; }
 .sb-collapse-btn { margin-right: 4px; }
 .sb-search { position: relative; margin: 0 4px 8px; }
 .sb-search input {
@@ -5129,6 +5134,8 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
   @keyframes sb-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
 
   /* 侧栏项触控目标 */
+  .sb-top-row { height: auto; margin-bottom: 8px; border-bottom: 0; }
+  .sb-top-row .new-btn { height: auto; padding: 9px 10px; line-height: inherit; }
   .new-btn { padding: 9px 10px; margin: 0 4px 10px; font-size: calc(14px * var(--ui-scale)); }
   .repo { padding: 14px 8px 5px; font-size: calc(12px * var(--ui-scale)); }
   .session { padding: 9px 10px 9px 20px; font-size: calc(14px * var(--ui-scale)); }
