@@ -176,6 +176,7 @@ export function App() {
     terminalFontSize,
     chatWidth,
     doneSound,
+    inputGhost,
     sessionView,
     applyStationPrefs,
   } = useStationPrefs();
@@ -3997,6 +3998,7 @@ export function App() {
           draftEmpty={draftEmpty}
           compact={isMobile}
           model={stateModel || current?.model || ""}
+          inputGhost={inputGhost}
           cwd={current?.cwd ?? null}
           commandsSource={current?.cwd && !draftPending ? { cwd: current.cwd, sessionFile: current.file } : null}
           above={
@@ -4208,6 +4210,7 @@ export function App() {
             terminalFontSize={terminalFontSize}
             chatWidth={chatWidth}
             doneSound={doneSound}
+            inputGhost={inputGhost}
             initialTab={settingsTab ?? undefined}
             page={isMobile}
             desktop={serverInfo.desktop}

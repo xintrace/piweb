@@ -164,6 +164,8 @@ interface ComposerProps {
   historyKey?: string;
   /** 当前会话模型（provider/modelId），用于提示词 AI 增强时优先选择该模型 */
   model?: string;
+  /** 输入历史/记忆灰字续写开关（默认开启） */
+  inputGhost?: boolean;
 }
 
 export function Composer({
@@ -205,6 +207,8 @@ export function Composer({
   history = [],
   historyKey = "",
   model = "",
+  /** 输入历史/记忆灰字续写开关（默认开启） */
+  inputGhost = true,
 }: ComposerProps) {
   const tr = useT();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -253,8 +257,9 @@ export function Composer({
   const compositionEndedAtRef = useRef(0);
   const sourceKey = commandsSource ? `${commandsSource.cwd}\n${commandsSource.sessionFile}` : "";
 
-  // 历史输入候选：挂载时拉一次，服务端已按文件 mtime/size 做增量缓存
+  // 历史输入候选：开启续写且组件挂载/开关打开时拉一次，服务端已按文件 mtime/size 做增量缓存
   useEffect(() => {
+    if (!inputGhost) return;
     let alive = true;
     fetchInputHistory()
       .then((list) => {
@@ -264,7 +269,7 @@ export function Composer({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [inputGhost]);
 
   // 输入内容变化后重新允许灰字提示（Esc 只忽略当前内容）
   useEffect(() => {
@@ -567,6 +572,7 @@ export function Composer({
   }
 
   const ghostActive =
+    inputGhost &&
     !disabled &&
     !composing &&
     !voice.listening &&
@@ -696,7 +702,7 @@ export function Composer({
     }
     await onSend(text);
     // 本地记下本次发送，下次输入同一开头时立即可提示（无需等页面刷新）
-    if (isGhostHistoryText(text)) {
+    if (inputGhost && isGhostHistoryText(text)) {
       setGhostEntries((prev) => [{ text, cwd: cwd ?? null, ts: Date.now() }, ...prev.filter((e) => e.text !== text)]);
     }
   }

@@ -5,6 +5,7 @@ import {
   isGhostHistoryText,
   pickGhostCandidate,
 } from "../src/inputGhost.ts";
+import { loadInputGhost, STATION_KEYS, writePref } from "../src/stationPrefs.ts";
 
 const entries = [
   { text: "提交代码", cwd: "/tmp/a", ts: 100 },
@@ -84,6 +85,30 @@ test("input ghost: 优先级 历史同 cwd > 全局历史 > 记忆前缀 > 记�
   assert.equal(computeGhostSuffix("生产当前", list.slice(1), { cwd: "/tmp/none" }), "全局历史");
   // 只剩记忆条目时：前缀优先于词首
   assert.equal(computeGhostSuffix("生产当前", list.slice(0, 2), { cwd: "/tmp/a" }), "记忆前缀后续");
+});
+
+test("input ghost: 开关默认开启，保存为 0 后关闭", (t) => {
+  const store = new Map();
+  const original = globalThis.localStorage;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+  });
+  t.after(() => {
+    if (original === undefined) delete globalThis.localStorage;
+    else Object.defineProperty(globalThis, "localStorage", { configurable: true, value: original });
+  });
+  assert.equal(loadInputGhost(), true);
+  writePref(STATION_KEYS.inputGhost, "0");
+  assert.equal(loadInputGhost(), false);
+  writePref(STATION_KEYS.inputGhost, "1");
+  assert.equal(loadInputGhost(), true);
+  writePref(STATION_KEYS.inputGhost, null);
+  assert.equal(loadInputGhost(), true);
 });
 
 test("input ghost: isGhostHistoryText 与候选过滤规则一致", () => {

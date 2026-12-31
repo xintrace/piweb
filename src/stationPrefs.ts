@@ -149,6 +149,8 @@ export interface StationPrefsPatch {
   savedDirs?: string[];
   codeWrap?: boolean;
   autoCollapse?: boolean;
+  /** 输入框历史/记忆灰字续写开关（默认开） */
+  inputGhost?: boolean;
   theme?: ThemePreference;
   uiFontFamily?: string;
   monoFontFamily?: string;
@@ -166,6 +168,7 @@ export const STATION_KEYS = {
   sbCollapsed: "pi-station:sb-collapsed",
   codeWrap: "pi-station:code-wrap",
   autoCollapse: "pi-station:auto-collapse",
+  inputGhost: "pi-station:input-ghost",
   defaultCwd: "pi-station:default-cwd",
   savedDirs: "pi-station:saved-dirs",
   collapsedProjects: "pi-station:collapsed-projects",
@@ -360,6 +363,11 @@ export function loadChatWidth(): number {
 
 export function loadDoneSound(): DoneSoundMode {
   return readDoneSoundMode(readPref(STATION_KEYS.doneSound));
+}
+
+/** 输入框灰字续写：未设置时默认开启，只有显式保存为 "0" 才关闭 */
+export function loadInputGhost(): boolean {
+  return readPref(STATION_KEYS.inputGhost) !== "0";
 }
 
 export function loadQueueMode(): QueueMode {

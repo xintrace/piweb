@@ -1139,6 +1139,9 @@ export const EN: Record<string, string> = {
   "思考 {t} · 工具 {m}": "Thinking {t} · Tools {m}",
   "{n} 次思考": "{n} thinking",
   "自动折叠思考与工具": "Auto-collapse thinking and tools",
+  "输入历史续写": "Input history completion",
+  "开启后，输入时根据历史输入与 pi-memory 记忆显示灰色续写提示，按 Tab 或 → 接受，按 Esc 忽略。仅保存在当前浏览器。":
+    "When enabled, typing shows a gray inline suggestion from your history and pi-memory notes. Press Tab or → to accept, Esc to dismiss. Saved in this browser only.",
   "任务完成提示音": "Task completion sound",
   "总是播放": "Always play",
   "仅切到后台时播放": "Only when tab is in background",

@@ -11,6 +11,7 @@ import {
   loadCodeWrap,
   loadDefaultCwd,
   loadDoneSound,
+  loadInputGhost,
   loadFontSize,
   loadSavedDirs,
   loadSessionListView,
@@ -88,6 +89,7 @@ export function useStationPrefs() {
   const [terminalFontSize, setTerminalFontSizeState] = useState<number>(loadTerminalFontSize);
   const [chatWidth, setChatWidthState] = useState<number>(loadChatWidth);
   const [doneSound, setDoneSoundState] = useState<DoneSoundMode>(loadDoneSound);
+  const [inputGhost, setInputGhost] = useState<boolean>(loadInputGhost);
   const [sessionView, setSessionView] = useState<SessionListView>(loadSessionListView);
 
   /** 拖拽时传 { persist: false } 避免每个 pointermove 都写 localStorage，松手后再持久化 */
@@ -168,6 +170,10 @@ export function useStationPrefs() {
   }, [doneSound]);
 
   useEffect(() => {
+    writePref(STATION_KEYS.inputGhost, inputGhost ? "1" : "0");
+  }, [inputGhost]);
+
+  useEffect(() => {
     writePref(STATION_KEYS.sessionView, sessionView);
   }, [sessionView]);
 
@@ -195,6 +201,7 @@ export function useStationPrefs() {
       if (patch.terminalFontSize !== undefined) setTerminalFontSizeState(clampTerminalFontSize(patch.terminalFontSize));
       if (patch.chatWidth !== undefined) setChatWidthState(clampChatWidth(patch.chatWidth));
       if (patch.doneSound !== undefined) setDoneSoundState(patch.doneSound);
+      if (patch.inputGhost !== undefined) setInputGhost(patch.inputGhost);
       if (patch.sessionView !== undefined) setSessionView(patch.sessionView);
     },
     [setSbWidth],
@@ -222,6 +229,7 @@ export function useStationPrefs() {
     terminalFontSize,
     chatWidth,
     doneSound,
+    inputGhost,
     sessionView,
     applyStationPrefs,
   };

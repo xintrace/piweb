@@ -87,6 +87,8 @@ interface SettingsDialogProps {
   sidebarOffset?: number;
   codeWrap: boolean;
   autoCollapse: boolean;
+  /** 输入框历史/记忆灰字续写开关 */
+  inputGhost: boolean;
   theme: ThemePreference;
   uiFontFamily: string;
   monoFontFamily: string;
@@ -544,6 +546,7 @@ export function SettingsDialog({
   sidebarOffset = 0,
   codeWrap,
   autoCollapse,
+  inputGhost,
   theme,
   uiFontFamily,
   monoFontFamily,
@@ -1057,6 +1060,7 @@ export function SettingsDialog({
       defaultCwd: "",
       codeWrap: false,
       autoCollapse: false,
+      inputGhost: true,
       theme: "auto",
       uiFontFamily: "",
       monoFontFamily: "",
@@ -1540,6 +1544,29 @@ export function SettingsDialog({
                   className={`set-switch ${autoCollapse ? "on" : ""}`}
                   onClick={() => {
                     onApplyStation({ autoCollapse: !autoCollapse });
+                    setStationMsg(null);
+                  }}
+                >
+                  <span className="set-switch-knob" />
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="set-field">
+            <div className="set-field-head">
+              <span className="set-field-label">{tr("输入历史续写")}</span>
+              <HintDot text={tr("开启后，输入时根据历史输入与 pi-memory 记忆显示灰色续写提示，按 Tab 或 → 接受，按 Esc 忽略。仅保存在当前浏览器。")} />
+            </div>
+            <div className="set-field-control">
+              <div className="set-switch-row">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={inputGhost}
+                  aria-label={tr("输入历史续写")}
+                  className={`set-switch ${inputGhost ? "on" : ""}`}
+                  onClick={() => {
+                    onApplyStation({ inputGhost: !inputGhost });
                     setStationMsg(null);
                   }}
                 >
