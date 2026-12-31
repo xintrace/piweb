@@ -1536,13 +1536,14 @@ export function App() {
       .catch(() => {});
   }
 
-  // 有未回答的扩展请求时在标题前加「●」提醒；页面外任务完成时改用带对勾的 favicon 提示（不再改标题文字）
+  // 有未回答的扩展请求时在标题前加「●」提醒；页面外任务完成时加「已完成」字样并使用带对勾的 favicon 提示
   const pendingUiCount = Object.keys(uiRequests).length;
   useEffect(() => {
     let prefix = "";
     if (pendingUiCount > 0) prefix += `● ${pendingUiCount > 1 ? `(${pendingUiCount}) ` : ""}`;
+    if (tabDone) prefix += `${tr("已完成")} · `;
     document.title = `${prefix}${baseTitle}`;
-  }, [pendingUiCount, baseTitle]);
+  }, [pendingUiCount, baseTitle, tabDone]);
 
   useEffect(() => {
     void setTabDoneFavicon(tabDone);

@@ -77,7 +77,7 @@ export function primeDoneSound(): void {
   if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
 }
 
-const ICON_SIZE = 64;
+const ICON_SIZE = 128;
 
 let doneIconDataUrl: string | null = null;
 let doneIconPromise: Promise<string> | null = null;
@@ -102,12 +102,12 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 function drawCheckBadge(ctx: CanvasRenderingContext2D): void {
-  const cx = ICON_SIZE * 0.76;
-  const cy = ICON_SIZE * 0.76;
-  const r = ICON_SIZE * 0.17;
+  const cx = ICON_SIZE * 0.72;
+  const cy = ICON_SIZE * 0.72;
+  const r = ICON_SIZE * 0.22;
   // 白底衬圈，把绿标与黑色 π 笔画隔开
   ctx.beginPath();
-  ctx.arc(cx, cy, r + ICON_SIZE * 0.05, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r + ICON_SIZE * 0.055, 0, Math.PI * 2);
   ctx.fillStyle = "#ffffff";
   ctx.fill();
   // 绿色圆底
@@ -121,7 +121,7 @@ function drawCheckBadge(ctx: CanvasRenderingContext2D): void {
   ctx.lineTo(cx - r * 0.1, cy + r * 0.38);
   ctx.lineTo(cx + r * 0.5, cy - r * 0.32);
   ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = ICON_SIZE * 0.058;
+  ctx.lineWidth = ICON_SIZE * 0.07;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.stroke();
