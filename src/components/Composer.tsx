@@ -1017,7 +1017,18 @@ export function Composer({
           {tr(voice.notice.key)}
         </div>
       )}
-      <div className="hint" ref={hintRef}>
+      <div
+        className="hint"
+        ref={hintRef}
+        onMouseDown={(e) => {
+          // 点击底栏按钮时保留输入框焦点：否则失焦会隐藏快捷键提示，触发底栏重排，
+          // 按钮位移后首次点击还会丢失（需再点一次）
+          const target = e.target as HTMLElement | null;
+          if (!target) return;
+          if (target.closest("input, textarea, select, [contenteditable='true']")) return;
+          if (target.closest("button, [role='menuitem'], [role='option']")) e.preventDefault();
+        }}
+      >
         <div className="hint-controls">
           {running && onToggleQueueMode && (
             <button
