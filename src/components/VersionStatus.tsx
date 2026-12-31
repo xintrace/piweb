@@ -83,6 +83,45 @@ async function readError(res: Response, fallback: string): Promise<string> {
   return fallback;
 }
 
+/** 只显示当前版本号的轻量摘要（设置页折叠分组标题用） */
+export function VersionSummary() {
+  const tr = useT();
+  const [data, setData] = useState<VersionsPayload | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+
+    function loadOnce(attempt: number) {
+      fetchVersions(false)
+        .then((json) => {
+          if (!alive || !json?.station || !json?.pi) return;
+          setData(json);
+          if ((json.station.latest === null || json.pi.latest === null) && attempt < 4) {
+            const delays = [1500, 3500, 7000, 12000];
+            timers.push(setTimeout(() => loadOnce(attempt + 1), delays[attempt] ?? 12000));
+          }
+        })
+        .catch(() => {});
+    }
+
+    loadOnce(0);
+    return () => {
+      alive = false;
+      timers.forEach(clearTimeout);
+    };
+  }, []);
+
+  if (!data) return null;
+  const stationVer = data.station.current ? `v${data.station.current}` : tr("未知");
+  const piVer = data.pi.current ? `v${data.pi.current}` : tr("未知");
+  return (
+    <span className="version-summary">
+      piweb {stationVer} · pi {piVer}
+    </span>
+  );
+}
+
 export function VersionStatus({
   compact = false,
   checkSignal = 0,

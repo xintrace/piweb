@@ -7446,6 +7446,14 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
 }
 .set-version-block .version-status { justify-content: flex-start; }
 .set-version-block .set-mini-btn { margin-left: auto; }
+/* 折叠时在分组标题右侧显示的版本号摘要 */
+.version-summary {
+  margin-left: auto;
+  font-size: calc(11px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
 
 /* ===== 手机端：补齐桌面专属入口（会话历史导航、文件操作、版本与更新等） ===== */
 @media (max-width: 900px) {

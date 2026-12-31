@@ -60,7 +60,7 @@ import {
   type ThemePreference,
 } from "../stationPrefs";
 import { playDoneSound } from "../doneNotify";
-import { VersionStatus } from "./VersionStatus";
+import { VersionStatus, VersionSummary } from "./VersionStatus";
 
 /** 非组件函数里使用的翻译（语言切换时组件会重渲染，渲染期调用可拿到最新语言） */
 function g(zh: string, vars?: Record<string, string | number | null | undefined>): string {
@@ -1506,8 +1506,8 @@ export function SettingsDialog({
     );
   }
 
-  // 可折叠分组头：箭头 + 标题（可选右侧说明气泡，并列放置避免按钮嵌套）
-  function renderGroupHead(key: string, label: string, open: boolean, hint?: string) {
+  // 可折叠分组头：箭头 + 标题（可选右侧说明气泡与附加内容，并列放置避免按钮嵌套）
+  function renderGroupHead(key: string, label: string, open: boolean, hint?: string, meta?: ReactNode) {
     return (
       <div className="set-group-head">
         <button
@@ -1520,11 +1520,12 @@ export function SettingsDialog({
           <span>{tr(label)}</span>
         </button>
         {hint && <HintDot text={tr(hint)} />}
+        {meta}
       </div>
     );
   }
 
-  function renderFieldGroup(key: string, label: string, fields: FieldDef[], defaultOpen = true) {
+  function renderFieldGroup(key: string, label: string, fields: FieldDef[], defaultOpen = false) {
     const open = advancedOpen[key] ?? defaultOpen;
     return (
       <div className="set-group">
@@ -1579,8 +1580,8 @@ export function SettingsDialog({
                 {tr("原文件解析失败：{error}。可从 .bak 恢复备份，或直接保存覆盖原文件（原文件会备份为 .bak）。", { error: translateServerError(currentFile.error) })}
               </div>
             )}
-            {renderFieldGroup("sec-session", "会话", SESSION_FIELDS)}
             {renderFieldGroup("sec-tools", "工具", TOOL_FIELDS)}
+            {renderFieldGroup("sec-session", "会话", SESSION_FIELDS)}
             <div className="set-group">
               {renderGroupHead("sec-advanced", "高级设置", advOpen, "以下配置写入 settings.json，按用户级 / 项目级保存后生效。")}
               {advOpen && (
@@ -1599,11 +1600,17 @@ export function SettingsDialog({
           <div className="set-empty">{tr("配置加载失败")}</div>
         )}
         {renderShortcuts()}
-        {/* 版本与更新放在常规页最底部，且只在桌面 app 端显示 */}
+        {/* 版本与更新放在常规页最底部，且只在桌面 app 端显示；默认折叠，折叠时在标题右侧显示版本号 */}
         {desktop && (
           <div className="set-group">
-            {renderGroupHead("sec-version", "版本与更新", advancedOpen["sec-version"] ?? true)}
-            {(advancedOpen["sec-version"] ?? true) && (
+            {renderGroupHead(
+              "sec-version",
+              "版本与更新",
+              advancedOpen["sec-version"] ?? false,
+              undefined,
+              (advancedOpen["sec-version"] ?? false) ? undefined : <VersionSummary />,
+            )}
+            {(advancedOpen["sec-version"] ?? false) && (
               <div className="set-version-block">
                 <VersionStatus checkSignal={versionCheckTick} listenShellCheck={false} />
                 <button
