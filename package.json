@@ -37,6 +37,9 @@
     "server.mjs",
     "README.md",
     "README.zh-CN.md",
+    "README.zh-TW.md",
+    "README.ja.md",
+    "README.ru.md",
     "LICENSE"
   ],
   "scripts": {
