@@ -3991,6 +3991,7 @@ export function App() {
           isNew={messages.length === 0}
           draftEmpty={draftEmpty}
           compact={isMobile}
+          model={stateModel || current?.model || ""}
           cwd={current?.cwd ?? null}
           commandsSource={current?.cwd && !draftPending ? { cwd: current.cwd, sessionFile: current.file } : null}
           above={

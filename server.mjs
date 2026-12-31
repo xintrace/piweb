@@ -27,6 +27,15 @@ import { createSseChannel, createDeltaCoalescer, diffSessionList } from "./serve
 import { createRadiusRemote } from "./server/radius-remote.mjs";
 import { createWatchShare } from "./server/watch-share.mjs";
 import { createVoiceService, VoiceError, VOICE_MAX_BYTES } from "./server/voice.mjs";
+import {
+  ENHANCE_SYSTEM_PROMPT,
+  PROMPT_ENHANCE_MAX_CHARS,
+  PROMPT_ENHANCE_TIMEOUT_MS,
+  buildEnhancePrompt,
+  cleanEnhancedPrompt,
+  enhanceMaxTokens,
+  normalizePromptEnhanceInput,
+} from "./server/prompt-enhance.mjs";
 import { getNetSpeed } from "./server/net-speed.mjs";
 import {
   json,
@@ -922,6 +931,35 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { ok: failed.length === 0, cwd: targetCwd, moved, failed });
     } catch (e) {
       return json(res, 500, { error: String(e?.message ?? e) });
+    }
+  }
+
+  // 提示词 AI 增强：调用模型把输入框草稿改写为更清晰、具体、可执行的提示词
+  if (path === "/api/prompt/enhance" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 128 * 1024);
+      const text = normalizePromptEnhanceInput(body.text);
+      if (!text) return json(res, 400, { error: "提示词不能为空" });
+      if (text.length > PROMPT_ENHANCE_MAX_CHARS) {
+        return json(res, 400, { error: "提示词过长，请缩短后重试" });
+      }
+      const sessionModel = typeof body.model === "string" ? body.model : null;
+      const picked = await pickTitleModel(sessionModel, null);
+      if (!picked) return json(res, 400, { error: "没有可用的模型，请先在设置中启用模型" });
+      const raw = await modelsConfigService.completeText({
+        provider: picked.provider,
+        modelId: picked.id,
+        systemPrompt: ENHANCE_SYSTEM_PROMPT,
+        prompt: buildEnhancePrompt(text),
+        maxTokens: enhanceMaxTokens(text),
+        timeoutMs: PROMPT_ENHANCE_TIMEOUT_MS,
+      });
+      const prompt = cleanEnhancedPrompt(raw);
+      if (!prompt) return json(res, 502, { error: "模型返回了空内容，请重试" });
+      return json(res, 200, { ok: true, prompt });
+    } catch (e) {
+      const status = Number.isInteger(e?.statusCode) && e.statusCode >= 400 && e.statusCode < 600 ? e.statusCode : 500;
+      return json(res, status, { error: String(e?.message ?? e) });
     }
   }
 

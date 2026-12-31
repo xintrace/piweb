@@ -1871,6 +1871,32 @@ export function ChatThread({
       return next;
     });
   }, []);
+  // 顶部标签栏的移除：pi 标签写回空 label，本地书签直接从本地存储删除
+  const [removingBookmark, setRemovingBookmark] = useState<string | null>(null);
+  const [bookmarkErr, setBookmarkErr] = useState<string | null>(null);
+  async function removeBookmark(item: { id: string; pi: boolean }) {
+    setBookmarkErr(null);
+    if (!item.pi) {
+      setLocalBookmarks((prev) => {
+        if (!(item.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      return;
+    }
+    if (!sessionFile || sessionFile.startsWith("local-draft:")) return;
+    setRemovingBookmark(item.id);
+    try {
+      await setSessionLabel(sessionFile, item.id, "");
+      onLabelsChanged?.();
+    } catch (e) {
+      setBookmarkErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setRemovingBookmark((cur) => (cur === item.id ? null : cur));
+    }
+  }
+  const canRemovePiLabel = Boolean(sessionFile && !sessionFile.startsWith("local-draft:"));
 
   const handleContentGrow = useCallback(() => {
     const el = scrollRef.current;
@@ -1926,17 +1952,34 @@ export function ChatThread({
               <fieldset className="bookmark-bar" aria-label={tr("书签")}>
                   <BookmarkIcon size={12} className="bookmark-bar-icon" />
                   {bookmarkItems.map((b) => (
-                    <button
+                    <span
                       key={b.id}
-                      type="button"
                       className={`bookmark-pill ${b.pi ? "pi" : ""}`}
-                      title={b.pi ? tr("pi 标签：{name}", { name: b.name }) : tr("本地书签：{name}", { name: b.name })}
-                      onClick={() => setScrollTarget(b.id)}
                     >
-                      {b.name}
-                  </button>
-                ))}
+                      <button
+                        type="button"
+                        className="bookmark-pill-label"
+                        title={b.pi ? tr("pi 标签：{name}", { name: b.name }) : tr("本地书签：{name}", { name: b.name })}
+                        onClick={() => setScrollTarget(b.id)}
+                      >
+                        {b.name}
+                      </button>
+                      {(!b.pi || canRemovePiLabel) && (
+                        <button
+                          type="button"
+                          className="bookmark-pill-remove"
+                          title={tr("移除标签：{name}", { name: b.name })}
+                          aria-label={tr("移除标签：{name}", { name: b.name })}
+                          disabled={removingBookmark === b.id}
+                          onClick={() => void removeBookmark(b)}
+                        >
+                          <CloseIcon size={10} />
+                        </button>
+                      )}
+                    </span>
+                  ))}
               </fieldset>
+              {bookmarkErr && <span className="bookmark-err" role="alert">{bookmarkErr}</span>}
             </div>
           )}
           <div className="chat-stage">

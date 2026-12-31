@@ -365,11 +365,6 @@ button:focus-visible, textarea:focus-visible {
   color: var(--faint);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.repo-count {
-  flex: none; margin-left: auto;
-  font: calc(10.5px * var(--ui-scale)) var(--font-mono); color: var(--faint);
-  opacity: .7; font-variant-numeric: tabular-nums; letter-spacing: 0;
-}
 .session {
   position: relative;
   display: flex; align-items: center; gap: 4px; width: 100%; text-align: left;
@@ -816,7 +811,7 @@ html.piweb-macos-shell .sb-history {
 .composer textarea {
   width: 100%; flex: none; resize: none; border: 0; outline: 0; background: transparent;
   font: calc(14px * var(--ui-scale))/1.55 var(--font-sans); color: var(--text);
-  padding: 6px 0; min-height: 31px; max-height: 140px;
+  padding: 6px 0; min-height: 31px; max-height: 40vh;
 }
 .composer textarea::placeholder { color: var(--faint); }
 .send-btn {
@@ -2593,6 +2588,25 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .attach-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .attach-btn:disabled { opacity: .45; cursor: default; }
 .attach-btn svg { display: block; }
+/* 提示词 AI 增强：与语音按钮同尺寸，请求中显示旋转指示 */
+.enhance-btn {
+  flex: none; width: 30px; height: 30px; border-radius: 7px;
+  display: grid; place-items: center; color: var(--muted);
+  transition: background .1s, color .1s;
+}
+.enhance-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.enhance-btn:disabled { opacity: .45; cursor: default; }
+.enhance-btn svg { display: block; }
+.enhance-btn.enhancing { color: var(--accent); cursor: progress; opacity: 1; }
+.enhance-spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-top-color: var(--accent);
+  animation: enhance-spin .7s linear infinite;
+}
+@keyframes enhance-spin {
+  to { transform: rotate(360deg); }
+}
 /* 语音输入（Web Speech API）：录音中红色脉冲提示 */
 .voice-btn {
   flex: none; width: 30px; height: 30px; border-radius: 7px;
@@ -2619,6 +2633,12 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   font: calc(12px * var(--ui-scale))/1.5 var(--font-sans); color: var(--muted);
 }
 .voice-notice.error { color: var(--red); }
+.enhance-notice { display: flex; align-items: center; gap: 8px; }
+.enhance-undo {
+  flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px;
+  font: inherit; color: var(--accent); background: transparent; cursor: pointer;
+}
+.enhance-undo:hover { background: var(--bg-hover); }
 .image-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 2px; }
 .file-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 2px; }
 /* 待发送引用：停在输入框上方的引用卡片，发送时转成 ">" 引用块 */
@@ -3207,12 +3227,26 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .bookmark-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; margin: 0; padding: 0; border: 0; }
 .bookmark-bar-icon { flex: none; color: var(--faint); }
 .bookmark-pill {
-  max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 2px 8px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 2px; max-width: 176px;
+  padding: 2px 4px 2px 8px; border-radius: 999px;
   background: var(--bg-hover); color: var(--muted); font-size: calc(11px * var(--ui-scale));
 }
 .bookmark-pill:hover { color: var(--text); background: var(--bg-hover); }
 .bookmark-pill.pi { background: var(--amber-soft); color: var(--amber); }
+.bookmark-pill-label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.bookmark-pill-label:hover { color: var(--text); }
+.bookmark-pill.pi .bookmark-pill-label:hover { color: var(--amber); }
+.bookmark-pill-remove {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: inherit; opacity: 0.55; cursor: pointer;
+}
+.bookmark-pill-remove:hover { opacity: 1; background: color-mix(in srgb, currentColor 16%, transparent); }
+.bookmark-pill-remove:disabled { opacity: 0.3; cursor: default; }
+.bookmark-err { font-size: calc(11px * var(--ui-scale)); color: var(--red); }
 
 /* ===== 会话导航线：右侧极简竖线，只导航用户消息与助手回复 ===== */
 .chat-body { flex: 1; min-height: 0; display: flex; position: relative; }
@@ -5199,7 +5233,7 @@ body.code-wrap .code-block pre code { white-space: pre-wrap; overflow-wrap: anyw
     padding: 6px 0;
   }
   .composer textarea::placeholder { font-size: calc(14px * var(--ui-scale)); }
-  .attach-btn, .voice-btn, .send-btn { width: 38px; height: 38px; border-radius: 10px; }
+  .attach-btn, .enhance-btn, .voice-btn, .send-btn { width: 38px; height: 38px; border-radius: 10px; }
   /* 模型 / 思考强度 / 上下文等单行排布：模型名自适应省略，其余项固定宽度 */
   .hint {
     flex-direction: row; align-items: center; flex-wrap: nowrap;

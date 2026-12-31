@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fsProjectFiles, rpcCommands, type CommandInfo } from "../api";
+import { enhancePrompt, fsProjectFiles, rpcCommands, type CommandInfo } from "../api";
 import {
   ArrowDownIcon,
   ArrowRightIcon,
@@ -12,6 +12,7 @@ import {
   StopIcon,
   TerminalIcon,
   TrashIcon,
+  WandSparklesIcon,
 } from "./Icons";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { VersionStatus } from "./VersionStatus";
@@ -160,6 +161,8 @@ interface ComposerProps {
   history?: string[];
   /** 历史所属会话标识：变化时重置翻阅状态 */
   historyKey?: string;
+  /** 当前会话模型（provider/modelId），用于提示词 AI 增强时优先选择该模型 */
+  model?: string;
 }
 
 export function Composer({
@@ -200,6 +203,7 @@ export function Composer({
   excludeSessionId = null,
   history = [],
   historyKey = "",
+  model = "",
 }: ComposerProps) {
   const tr = useT();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -214,6 +218,15 @@ export function Composer({
   const historyNavValueRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
+  /** 提示词 AI 增强：请求中状态、结果提示与可撤销的原文 */
+  const [enhancing, setEnhancing] = useState(false);
+  const [enhanceNotice, setEnhanceNotice] = useState<{
+    kind: "info" | "error";
+    key?: string;
+    message?: string;
+  } | null>(null);
+  const [enhancePrev, setEnhancePrev] = useState<string | null>(null);
+  const enhanceSeqRef = useRef(0);
   /** 输入框是否聚焦：仅聚焦时在底部显示 Enter 快捷键提示，减少常驻噪音 */
   const [focused, setFocused] = useState(false);
   /** 底部提示行宽度档位：宽度不够时依次隐藏 @ 引用提示和快捷键提示，保持单行 */
@@ -270,6 +283,88 @@ export function Composer({
   };
   const voice = useVoiceInput({ getInsertion: getVoiceInsertion, onText: handleVoiceText, disabled });
 
+  const enhanceTrimmed = value.trim();
+  const canEnhance =
+    !disabled &&
+    !enhancing &&
+    !voice.listening &&
+    !voice.transcribing &&
+    enhanceTrimmed.length > 0 &&
+    !enhanceTrimmed.startsWith("!") &&
+    !enhanceTrimmed.startsWith("/");
+
+  async function handleEnhance() {
+    if (!canEnhance) return;
+    const original = value;
+    const seq = ++enhanceSeqRef.current;
+    setEnhancing(true);
+    setEnhanceNotice(null);
+    try {
+      const enhanced = await enhancePrompt(original.trim(), model || undefined);
+      if (enhanceSeqRef.current !== seq) return;
+      // 请求期间用户改过输入时不覆盖，避免丢失刚写的内容
+      if (valueRef.current !== original) {
+        setEnhanceNotice({ kind: "error", key: "输入内容已变化，未应用增强" });
+        return;
+      }
+      setEnhancePrev((prev) => prev ?? original);
+      handleVoiceText(enhanced);
+      setEnhanceNotice({ kind: "info", key: "已由 AI 增强" });
+      requestAnimationFrame(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.focus();
+        try {
+          el.setSelectionRange(enhanced.length, enhanced.length);
+        } catch {
+          // 忽略不支持 setSelectionRange 的环境
+        }
+      });
+    } catch (e) {
+      if (enhanceSeqRef.current !== seq) return;
+      const message = e instanceof Error ? e.message.trim() : "";
+      setEnhanceNotice(
+        message ? { kind: "error", message } : { kind: "error", key: "提示词增强失败，请重试" },
+      );
+    } finally {
+      if (enhanceSeqRef.current === seq) setEnhancing(false);
+    }
+  }
+
+  function undoEnhance() {
+    if (enhancePrev === null) return;
+    const prev = enhancePrev;
+    enhanceSeqRef.current += 1;
+    setEnhancing(false);
+    setEnhancePrev(null);
+    setEnhanceNotice(null);
+    handleVoiceText(prev);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      try {
+        el.setSelectionRange(prev.length, prev.length);
+      } catch {
+        // 忽略不支持 setSelectionRange 的环境
+      }
+    });
+  }
+
+  // 撤销入口保留到发送、切换会话或再次增强，期间手动编辑也可撤销回增强前的原文
+  useEffect(() => () => {
+    enhanceSeqRef.current += 1;
+  }, []);
+
+  // 错误提示数秒后自动消失（与语音输错提示一致）
+  useEffect(() => {
+    if (enhanceNotice?.kind !== "error") return;
+    const timer = window.setTimeout(() => {
+      setEnhanceNotice((prev) => (prev?.kind === "error" ? null : prev));
+    }, 7000);
+    return () => window.clearTimeout(timer);
+  }, [enhanceNotice]);
+
   useEffect(() => {
     if (focusSignal > 0) inputRef.current?.focus();
   }, [focusSignal]);
@@ -280,6 +375,11 @@ export function Composer({
     setHistIndex(null);
     historyDraftRef.current = "";
     historyNavValueRef.current = null;
+    // 丢弃切换前发出的提示词增强请求与提示
+    enhanceSeqRef.current += 1;
+    setEnhancing(false);
+    setEnhancePrev(null);
+    setEnhanceNotice(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyKey]);
 
@@ -399,16 +499,38 @@ export function Composer({
     setCmdIndex(0);
   }, [slashQuery]);
 
+  // 输入框高度自适应：随内容完整展开，上限取视口高度的 40%，避免差几行就出现内部滚动条
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-    const hl = inputHighlightRef.current;
-    if (hl) {
-      hl.style.height = el.style.height;
-      hl.scrollTop = el.scrollTop;
-    }
+    let lastWidth = el.clientWidth;
+    const resize = () => {
+      const maxHeight = Math.max(31, Math.round(window.innerHeight * 0.4));
+      el.style.height = "auto";
+      el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
+      const hl = inputHighlightRef.current;
+      if (hl) {
+        hl.style.height = el.style.height;
+        hl.scrollTop = el.scrollTop;
+      }
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    // 仅当宽度变化（窗口/侧栏/面板改变导致换行变化）时重算，避免观察自身高度产生循环
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            const width = el.clientWidth;
+            if (width === lastWidth) return;
+            lastWidth = width;
+            resize();
+          })
+        : null;
+    ro?.observe(el);
+    return () => {
+      window.removeEventListener("resize", resize);
+      ro?.disconnect();
+    };
   }, [value]);
 
   const inputSegments = useMemo(() => splitRefTokens(value), [value]);
@@ -491,6 +613,10 @@ export function Composer({
     if (!text && images.length === 0 && files.length === 0 && quotes.length === 0) return;
     // 发送后输入框会被清空：停止录音并丢弃迟到的识别结果，避免旧文本写回输入框
     voice.stop({ ignoreResults: true });
+    enhanceSeqRef.current += 1;
+    setEnhancing(false);
+    setEnhancePrev(null);
+    setEnhanceNotice(null);
     // 手机/触屏发送后收起软键盘；桌面端保持焦点方便连续输入
     if (compact || isCoarsePointer()) {
       inputRef.current?.blur();
@@ -824,6 +950,18 @@ export function Composer({
             onKeyDown={(e) => {
               // 输入法组合期间的 Enter 用于上屏候选词，不触发发送或菜单选择
               if (isImeComposingKey(e) || Date.now() - compositionEndedAtRef.current < 80) return;
+              // 增强结果支持 Cmd/Ctrl+Z 撤销回增强前的原文
+              if (
+                enhancePrev !== null &&
+                (e.metaKey || e.ctrlKey) &&
+                !e.altKey &&
+                !e.shiftKey &&
+                e.key.toLowerCase() === "z"
+              ) {
+                e.preventDefault();
+                undoEnhance();
+                return;
+              }
               if (menuOpen) {
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
@@ -971,6 +1109,16 @@ export function Composer({
         </div>
         <button
           type="button"
+          className={enhancing ? "enhance-btn enhancing" : "enhance-btn"}
+          aria-label={tr(enhancing ? "AI 增强中…" : "AI 增强提示词")}
+          title={tr(enhancing ? "AI 增强中…" : "AI 增强提示词")}
+          disabled={!canEnhance}
+          onClick={() => void handleEnhance()}
+        >
+          {enhancing ? <span className="enhance-spinner" aria-hidden="true" /> : <WandSparklesIcon size={16} />}
+        </button>
+        <button
+          type="button"
           className="attach-btn"
           aria-label={tr("上传文件")}
           title={tr("上传文件")}
@@ -1012,6 +1160,16 @@ export function Composer({
           </button>
         )}
       </div>
+      {enhanceNotice && (
+        <div className={`voice-notice enhance-notice ${enhanceNotice.kind}`} role="status" aria-live="polite">
+          <span>{enhanceNotice.message ?? (enhanceNotice.key ? tr(enhanceNotice.key) : "")}</span>
+          {enhanceNotice.kind === "info" && enhancePrev !== null && (
+            <button type="button" className="enhance-undo" onClick={undoEnhance}>
+              {tr("撤销")}
+            </button>
+          )}
+        </div>
+      )}
       {voice.notice && (
         <div className={`voice-notice ${voice.notice.kind}`} role="status" aria-live="polite">
           {tr(voice.notice.key)}
@@ -1042,9 +1200,6 @@ export function Composer({
             </button>
           )}
           {controls}
-          {focused && !compact && !running && !value.trim() && hintFit === "full" && (
-            <span className="hint-keys">{tr("@ 文件 · # 会话 · / 命令 · ! shell")}</span>
-          )}
         </div>
         <span className="grow" />
         {draftEmpty ? (

@@ -1020,7 +1020,6 @@ export function Sidebar({
                     </span>
                   )}
                   <span className="repo-name">{tr(project)}</span>
-                  {list.length > 0 && <span className="repo-count">{list.length}</span>}
                 </button>
                 <button
                   type="button"

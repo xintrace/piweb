@@ -539,6 +539,20 @@ export async function setSessionLabel(file: string, targetId: string, label: str
   if (!r.ok) throw new Error(translateServerError(body.error ?? "") || `set label ${r.status}`);
 }
 
+/** 调用 AI 增强输入框里的提示词草稿，返回改写后的提示词 */
+export async function enhancePrompt(text: string, model?: string): Promise<string> {
+  const res = await fetch("/api/prompt/enhance", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text, ...(model ? { model } : {}) }),
+  });
+  if (!res.ok) throw await responseError(res, `enhance prompt ${res.status}`);
+  const body = (await res.json()) as { prompt?: unknown };
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt) throw new ApiError(translateServerError("模型返回了空内容，请重试"));
+  return prompt;
+}
+
 /** 根据会话内容调用模型重新生成标题，并写回 pi 的 session name */
 export async function generateSessionTitle(file: string): Promise<{ name: string }> {
   const res = await fetch("/api/sessions/generate-title", {
